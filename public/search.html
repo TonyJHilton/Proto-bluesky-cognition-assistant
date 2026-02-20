@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vehicle Search - Cognition Assistant</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    
+    :root {
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --background: #f1f5f9;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #1e293b;
+      --text-muted: #64748b;
+      --success: #10b981;
+    }
+    
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--background);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+    
+    .app { max-width: 1600px; margin: 0 auto; padding: 20px; }
+    
+    /* Header */
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+    }
+    .logo { display: flex; align-items: center; gap: 12px; }
+    .logo svg { width: 32px; height: 32px; }
+    .logo h1 { font-size: 1.5rem; }
+    .nav-links { display: flex; gap: 16px; }
+    .nav-links a { color: var(--primary); text-decoration: none; font-size: 0.9rem; }
+    .nav-links a:hover { text-decoration: underline; }
+    
+    /* Search Box */
+    .search-container { margin-bottom: 16px; }
+    .search-box {
+      display: flex;
+      align-items: center;
+      background: var(--surface);
+      border: 2px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 16px;
+      gap: 12px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+    .search-box:focus-within { border-color: var(--primary); }
+    .search-box input {
+      flex: 1;
+      border: none;
+      outline: none;
+      font-size: 1rem;
+    }
+    .search-box input::placeholder { color: var(--text-muted); }
+    .clear-btn {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 1.2rem;
+      padding: 0 8px;
+    }
+    .search-hint {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin-top: 8px;
+      text-align: center;
+    }
+    
+    /* Active Filters */
+    .active-filters {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: #eff6ff;
+      border-radius: 8px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .active-filters.visible { display: flex; }
+    .active-filters-label { font-size: 0.85rem; color: var(--primary); font-weight: 500; }
+    .filter-tags { display: flex; gap: 8px; flex-wrap: wrap; }
+    .filter-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--primary);
+      color: white;
+      padding: 4px 10px;
+      border-radius: 16px;
+      font-size: 0.8rem;
+    }
+    .filter-tag button {
+      background: none;
+      border: none;
+      color: white;
+      cursor: pointer;
+      opacity: 0.8;
+    }
+    .clear-all { 
+      background: none;
+      border: none;
+      color: var(--primary);
+      cursor: pointer;
+      font-size: 0.8rem;
+      margin-left: auto;
+    }
+    
+    /* Main Layout */
+    .main-content {
+      display: grid;
+      grid-template-columns: 260px 1fr;
+      gap: 20px;
+    }
+    @media (max-width: 900px) {
+      .main-content { grid-template-columns: 1fr; }
+    }
+    
+    /* Sidebar */
+    .sidebar {
+      background: var(--surface);
+      border-radius: 8px;
+      padding: 16px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      height: fit-content;
+      position: sticky;
+      top: 20px;
+    }
+    .sidebar-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .sidebar-header h2 { font-size: 1rem; }
+    .results-count {
+      font-size: 0.75rem;
+      background: var(--background);
+      padding: 4px 8px;
+      border-radius: 10px;
+      color: var(--text-muted);
+    }
+    
+    .filter-section { margin-bottom: 20px; }
+    .filter-section h3 {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+    }
+    .filter-group { margin-bottom: 10px; }
+    .filter-group label {
+      display: block;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+    .filter-group select {
+      width: 100%;
+      padding: 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.85rem;
+    }
+    
+    /* Features */
+    .features-list { display: flex; flex-direction: column; gap: 6px; }
+    .feature-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .feature-item:hover { background: var(--background); }
+    .feature-item.checked { background: #eff6ff; }
+    .feature-item input { display: none; }
+    .feature-item .check {
+      width: 16px;
+      height: 16px;
+      border: 2px solid var(--border);
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      color: white;
+    }
+    .feature-item.checked .check {
+      background: var(--primary);
+      border-color: var(--primary);
+    }
+    .feature-item.checked .check::after { content: '✓'; }
+    .feature-item span { flex: 1; font-size: 0.85rem; }
+    .feature-item .count {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      background: var(--background);
+      padding: 2px 6px;
+      border-radius: 8px;
+    }
+    
+    /* Results */
+    .results-container { min-height: 400px; }
+    .results-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .results-info { font-size: 0.9rem; }
+    .results-info strong { color: var(--primary); }
+    .search-time { color: var(--text-muted); font-size: 0.75rem; margin-left: 6px; }
+    .sort-controls { display: flex; align-items: center; gap: 8px; }
+    .sort-controls label { font-size: 0.8rem; color: var(--text-muted); }
+    .sort-controls select {
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.85rem;
+    }
+    
+    /* Grid */
+    .results-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 16px;
+    }
+    
+    /* Vehicle Card */
+    .vehicle-card {
+      background: var(--surface);
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+    .vehicle-card:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+    .card-image {
+      position: relative;
+      aspect-ratio: 16/10;
+      background: var(--background);
+    }
+    .card-image img { width: 100%; height: 100%; object-fit: cover; }
+    .card-price {
+      position: absolute;
+      bottom: 8px;
+      right: 8px;
+      background: var(--primary);
+      color: white;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-weight: 600;
+    }
+    .card-status {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      background: rgba(0,0,0,0.6);
+      color: white;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 0.7rem;
+    }
+    .card-body { padding: 12px; }
+    .card-title { font-size: 1rem; font-weight: 600; margin-bottom: 2px; }
+    .card-variant { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 8px; }
+    .card-specs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .card-specs span {
+      font-size: 0.7rem;
+      background: var(--background);
+      padding: 3px 8px;
+      border-radius: 4px;
+      color: var(--text-muted);
+    }
+    .card-features {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-bottom: 10px;
+    }
+    .card-features span {
+      font-size: 0.65rem;
+      background: #ecfdf5;
+      color: #059669;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+    .card-footer {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+    .card-link {
+      display: block;
+      text-align: center;
+      background: var(--primary);
+      color: white;
+      padding: 8px;
+      text-decoration: none;
+      font-size: 0.85rem;
+      margin-top: 10px;
+      border-radius: 6px;
+    }
+    .card-link:hover { background: var(--primary-hover); }
+    
+    /* No Results */
+    .no-results {
+      grid-column: 1 / -1;
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--text-muted);
+    }
+    .no-results h3 { margin: 16px 0 8px; color: var(--text); }
+    
+    /* Pagination */
+    .pagination {
+      display: none;
+      justify-content: center;
+      align-items: center;
+      gap: 16px;
+      margin-top: 24px;
+    }
+    .pagination.visible { display: flex; }
+    .pagination button {
+      padding: 8px 16px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .pagination button:hover:not(:disabled) {
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+    .pagination button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .pagination span { font-size: 0.85rem; color: var(--text-muted); }
+    
+    /* Loading */
+    .loading {
+      grid-column: 1 / -1;
+      text-align: center;
+      padding: 60px;
+      color: var(--text-muted);
+    }
+    
+    /* Error */
+    .error-box {
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      border-radius: 8px;
+      padding: 20px;
+      margin: 20px 0;
+      text-align: center;
+    }
+    .error-box h3 { color: #dc2626; margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- Header -->
+    <header class="header">
+      <div class="logo">
+        <svg viewBox="0 0 32 32" fill="none">
+          <rect width="32" height="32" rx="8" fill="#2563eb"/>
+          <circle cx="16" cy="14" r="6" stroke="white" stroke-width="2" fill="none"/>
+          <path d="M10 24 L16 20 L22 24" stroke="white" stroke-width="2" fill="none"/>
+        </svg>
+        <h1>Vehicle Search</h1>
+      </div>
+      <nav class="nav-links">
+        <a href="/">← Back to Chat</a>
+        <a href="/inventory.html">Inventory Table</a>
+      </nav>
+    </header>
+
+    <!-- Search -->
+    <div class="search-container">
+      <div class="search-box">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2">
+          <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+        </svg>
+        <input type="text" id="searchInput" placeholder="Search... e.g. 'blue leather heated seats' or 'electric suv sat nav'" autofocus>
+        <button class="clear-btn" id="clearSearch" style="display:none">✕</button>
+      </div>
+      <div class="search-hint">
+        Try: "leather heated seats" • "electric suv" • "parking sensors sunroof" • "bmw sat nav"
+      </div>
+    </div>
+
+    <!-- Active Filters -->
+    <div class="active-filters" id="activeFilters">
+      <span class="active-filters-label">Active filters:</span>
+      <div class="filter-tags" id="filterTags"></div>
+      <button class="clear-all" id="clearAllFilters">Clear all</button>
+    </div>
+
+    <!-- Main Content -->
+    <div class="main-content">
+      <!-- Sidebar -->
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <h2>Refine Results</h2>
+          <span class="results-count" id="resultsCount">-</span>
+        </div>
+
+        <div class="filter-section">
+          <h3>Vehicle</h3>
+          <div class="filter-group" id="manufacturerFilter"></div>
+          <div class="filter-group" id="modelFilter"></div>
+          <div class="filter-group" id="colourFilter"></div>
+        </div>
+
+        <div class="filter-section">
+          <h3>Specifications</h3>
+          <div class="filter-group" id="fuelTypeFilter"></div>
+          <div class="filter-group" id="transmissionFilter"></div>
+          <div class="filter-group" id="bodyTypeFilter"></div>
+        </div>
+
+        <div class="filter-section">
+          <h3>Price & Mileage</h3>
+          <div class="filter-group" id="priceRangeFilter"></div>
+          <div class="filter-group" id="mileageRangeFilter"></div>
+        </div>
+
+        <div class="filter-section">
+          <h3>Features</h3>
+          <div class="features-list" id="featuresFilter"></div>
+        </div>
+      </aside>
+
+      <!-- Results -->
+      <main class="results-container">
+        <div class="results-header">
+          <div class="results-info" id="resultsInfo">Loading...</div>
+          <div class="sort-controls">
+            <label for="sortSelect">Sort:</label>
+            <select id="sortSelect">
+              <option value="">Relevance</option>
+              <option value="price:asc">Price: Low → High</option>
+              <option value="price:desc">Price: High → Low</option>
+              <option value="mileage:asc">Mileage: Low → High</option>
+              <option value="year:desc">Year: Newest</option>
+              <option value="daysInStock:desc">Longest in Stock</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="results-grid" id="resultsGrid">
+          <div class="loading">Loading vehicles...</div>
+        </div>
+
+        <div class="pagination" id="pagination">
+          <button id="prevPage">← Previous</button>
+          <span id="pageInfo">Page 1</span>
+          <button id="nextPage">Next →</button>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    // State
+    let query = '';
+    let filters = [];
+    let sort = '';
+    let page = 1;
+    const limit = 12;
+    let debounceTimer;
+
+    // Feature labels
+    const featureLabels = {
+      hasLeather: 'Leather', hasHeatedSeats: 'Heated Seats', hasCooledSeats: 'Cooled Seats',
+      hasSatNav: 'Sat Nav', hasParkingSensors: 'Parking Sensors', hasRearCamera: 'Rear Camera',
+      hasPremiumSound: 'Premium Sound', hasSunroof: 'Sunroof', hasCruiseControl: 'Cruise Control',
+      hasAppleCarPlay: 'CarPlay', hasBlindSpot: 'Blind Spot', has360Camera: '360° Camera',
+      hasAirCon: 'Air Con', hasBluetooth: 'Bluetooth'
+    };
+
+    // DOM
+    const searchInput = document.getElementById('searchInput');
+    const clearSearch = document.getElementById('clearSearch');
+    const resultsGrid = document.getElementById('resultsGrid');
+    const resultsInfo = document.getElementById('resultsInfo');
+    const resultsCount = document.getElementById('resultsCount');
+    const activeFiltersDiv = document.getElementById('activeFilters');
+    const filterTags = document.getElementById('filterTags');
+    const clearAllBtn = document.getElementById('clearAllFilters');
+    const sortSelect = document.getElementById('sortSelect');
+    const pagination = document.getElementById('pagination');
+    const pageInfoSpan = document.getElementById('pageInfo');
+
+    // Init
+    document.addEventListener('DOMContentLoaded', () => {
+      searchInput.addEventListener('input', e => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => {
+          query = e.target.value;
+          page = 1;
+          search();
+        }, 300);
+        clearSearch.style.display = e.target.value ? 'block' : 'none';
+      });
+
+      clearSearch.addEventListener('click', () => {
+        searchInput.value = '';
+        query = '';
+        clearSearch.style.display = 'none';
+        page = 1;
+        search();
+      });
+
+      clearAllBtn.addEventListener('click', () => {
+        filters = [];
+        page = 1;
+        updateActiveFilters();
+        search();
+      });
+
+      sortSelect.addEventListener('change', e => {
+        sort = e.target.value;
+        page = 1;
+        search();
+      });
+
+      document.getElementById('prevPage').addEventListener('click', () => {
+        if (page > 1) { page--; search(); }
+      });
+
+      document.getElementById('nextPage').addEventListener('click', () => {
+        page++;
+        search();
+      });
+
+      search();
+    });
+
+    async function search() {
+      try {
+        const params = new URLSearchParams({
+          q: query,
+          filters: JSON.stringify(filters),
+          sort: sort,
+          page: page,
+          limit: limit
+        });
+
+        const res = await fetch(`/api/meili/search?${params}`);
+        const data = await res.json();
+
+        if (data.success) {
+          renderResults(data);
+          renderFacets(data.facets);
+          updatePagination(data);
+        } else {
+          showError(data.error);
+        }
+      } catch (err) {
+        showError('Failed to connect. Is Meilisearch running?');
+      }
+    }
+
+    function renderResults(data) {
+      const { hits, totalHits, processingTimeMs } = data;
+      
+      resultsInfo.innerHTML = query
+        ? `Found <strong>${totalHits}</strong> matching "<strong>${esc(query)}</strong>"`
+        : `Showing <strong>${totalHits}</strong> vehicles`;
+      resultsInfo.innerHTML += `<span class="search-time">(${processingTimeMs}ms)</span>`;
+      resultsCount.textContent = `${totalHits} found`;
+
+      if (!hits.length) {
+        resultsGrid.innerHTML = `<div class="no-results">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.5">
+            <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+          </svg>
+          <h3>No vehicles found</h3>
+          <p>Try adjusting your search or filters</p>
+        </div>`;
+        return;
+      }
+
+      resultsGrid.innerHTML = hits.map(v => {
+        const features = Object.keys(featureLabels).filter(k => v[k]).slice(0, 4);
+        return `<div class="vehicle-card">
+          <div class="card-image">
+            <img src="${v.imageUrl || 'https://via.placeholder.com/300x200?text=No+Image'}" 
+                 alt="${v.manufacturer} ${v.model}"
+                 onerror="this.src='https://via.placeholder.com/300x200?text=No+Image'">
+            <span class="card-price">£${(v.price||0).toLocaleString()}</span>
+            ${v.lifecycleState && v.lifecycleState !== 'Active' ? `<span class="card-status">${v.lifecycleState}</span>` : ''}
+          </div>
+          <div class="card-body">
+            <div class="card-title">${v.year} ${v.manufacturer} ${v.model}</div>
+            <div class="card-variant">${v.variant || ''}</div>
+            <div class="card-specs">
+              <span>${v.colour || '-'}</span>
+              <span>${(v.mileage||0).toLocaleString()} mi</span>
+              <span>${v.fuelType || '-'}</span>
+              <span>${v.transmission || '-'}</span>
+            </div>
+            ${features.length ? `<div class="card-features">${features.map(f => `<span>✓ ${featureLabels[f]}</span>`).join('')}</div>` : ''}
+            <div class="card-footer">
+              <span>Stock #${v.stockId}</span>
+              <span>${v.daysInStock || 0} days</span>
+            </div>
+            ${v.cognitionUrl ? `<a href="${v.cognitionUrl}" target="_blank" class="card-link">View in Cognition</a>` : ''}
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    function renderFacets(facets) {
+      renderSelect('manufacturerFilter', 'Make', facets?.manufacturer, 'manufacturer');
+      renderSelect('modelFilter', 'Model', facets?.model, 'model');
+      renderSelect('colourFilter', 'Colour', facets?.colour, 'colour');
+      renderSelect('fuelTypeFilter', 'Fuel', facets?.fuelType, 'fuelType');
+      renderSelect('transmissionFilter', 'Transmission', facets?.transmission, 'transmission');
+      renderSelect('bodyTypeFilter', 'Body', facets?.bodyType, 'bodyType');
+      renderSelect('priceRangeFilter', 'Price', facets?.priceRange, 'priceRange');
+      renderSelect('mileageRangeFilter', 'Mileage', facets?.mileageRange, 'mileageRange');
+      renderFeatures(facets);
+    }
+
+    function renderSelect(containerId, label, facet, key) {
+      const el = document.getElementById(containerId);
+      if (!facet?.values?.length) { el.innerHTML = ''; return; }
+      
+      const active = filters.find(f => f.startsWith(`${key} = `));
+      const activeVal = active ? active.match(/"(.+)"/)?.[1] : '';
+
+      el.innerHTML = `<label>${label}</label>
+        <select data-key="${key}">
+          <option value="">All</option>
+          ${facet.values.map(({value, count}) => 
+            `<option value="${esc(value)}" ${value === activeVal ? 'selected' : ''}>${esc(value)} (${count})</option>`
+          ).join('')}
+        </select>`;
+
+      el.querySelector('select').addEventListener('change', e => {
+        filters = filters.filter(f => !f.startsWith(`${key} = `));
+        if (e.target.value) filters.push(`${key} = "${e.target.value}"`);
+        page = 1;
+        updateActiveFilters();
+        search();
+      });
+    }
+
+    function renderFeatures(facets) {
+      const el = document.getElementById('featuresFilter');
+      const available = Object.keys(featureLabels).filter(k => facets?.[k]?.count > 0);
+      
+      if (!available.length) { el.innerHTML = '<div style="font-size:0.8rem;color:#64748b">No features for current results</div>'; return; }
+
+      el.innerHTML = available.map(k => {
+        const checked = filters.includes(`${k} = true`);
+        return `<label class="feature-item ${checked ? 'checked' : ''}">
+          <input type="checkbox" data-feature="${k}" ${checked ? 'checked' : ''}>
+          <div class="check"></div>
+          <span>${featureLabels[k]}</span>
+          <span class="count">${facets[k].count}</span>
+        </label>`;
+      }).join('');
+
+      el.querySelectorAll('input').forEach(inp => {
+        inp.addEventListener('change', e => {
+          const f = `${e.target.dataset.feature} = true`;
+          if (e.target.checked) { if (!filters.includes(f)) filters.push(f); }
+          else { filters = filters.filter(x => x !== f); }
+          page = 1;
+          updateActiveFilters();
+          search();
+        });
+      });
+    }
+
+    function updateActiveFilters() {
+      if (!filters.length) { activeFiltersDiv.classList.remove('visible'); return; }
+      activeFiltersDiv.classList.add('visible');
+
+      filterTags.innerHTML = filters.map((f, i) => {
+        let text = f;
+        if (f.includes(' = true')) text = featureLabels[f.replace(' = true', '')] || f;
+        else { const m = f.match(/(\w+) = "(.+)"/); if (m) text = `${m[1]}: ${m[2]}`; }
+        return `<span class="filter-tag">${esc(text)} <button data-idx="${i}">✕</button></span>`;
+      }).join('');
+
+      filterTags.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', e => {
+          filters.splice(parseInt(e.target.dataset.idx), 1);
+          page = 1;
+          updateActiveFilters();
+          search();
+        });
+      });
+    }
+
+    function updatePagination(data) {
+      const { totalPages, page: p } = data;
+      if (totalPages <= 1) { pagination.classList.remove('visible'); return; }
+      pagination.classList.add('visible');
+      pageInfoSpan.textContent = `Page ${p} of ${totalPages}`;
+      document.getElementById('prevPage').disabled = p <= 1;
+      document.getElementById('nextPage').disabled = p >= totalPages;
+    }
+
+    function showError(msg) {
+      resultsGrid.innerHTML = `<div class="error-box"><h3>Error</h3><p>${esc(msg)}</p></div>`;
+    }
+
+    function esc(s) { const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+  </script>
+</body>
+</html>

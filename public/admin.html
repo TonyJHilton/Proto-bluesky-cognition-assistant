@@ -1,0 +1,1367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Insights Admin - Cognition Assistant</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+      background: #f5f7fa;
+      color: #333;
+      line-height: 1.5;
+    }
+    
+    /* Header */
+    .header {
+      background: white;
+      border-bottom: 1px solid #e0e0e0;
+      padding: 16px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    
+    .header h1 {
+      font-size: 1.4rem;
+      color: #1a1a2e;
+    }
+    
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+    
+    .back-link {
+      color: #4a90a4;
+      text-decoration: none;
+    }
+    
+    .stats-mini {
+      display: flex;
+      gap: 16px;
+      font-size: 13px;
+      color: #666;
+    }
+    
+    .stats-mini strong {
+      color: #1a1a2e;
+    }
+    
+    /* Main Layout */
+    .main-container {
+      max-width: 1600px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+    
+    /* Top Controls */
+    .controls-bar {
+      background: white;
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 24px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+      display: flex;
+      gap: 16px;
+      align-items: flex-end;
+      flex-wrap: wrap;
+    }
+    
+    .control-group {
+      flex: 1;
+      min-width: 200px;
+    }
+    
+    .control-group.small {
+      flex: 0 0 150px;
+      min-width: 120px;
+    }
+    
+    .control-group label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: #666;
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    
+    .control-group select,
+    .control-group input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      font-size: 14px;
+      background: white;
+    }
+    
+    .control-group select:focus,
+    .control-group input:focus {
+      outline: none;
+      border-color: #4a90a4;
+    }
+    
+    #vehicleSelect {
+      font-family: 'Consolas', monospace;
+      font-size: 12px;
+    }
+    
+    .btn {
+      padding: 10px 24px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 500;
+      transition: all 0.2s;
+      white-space: nowrap;
+    }
+    
+    .btn-primary {
+      background: #4a90a4;
+      color: white;
+    }
+    
+    .btn-primary:hover {
+      background: #3d7a8c;
+    }
+    
+    .btn-primary:disabled {
+      background: #ccc;
+      cursor: not-allowed;
+    }
+    
+    /* Progress Log */
+    .progress-section {
+      background: #1a1a2e;
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 24px;
+      display: none;
+    }
+    
+    .progress-section.show {
+      display: block;
+    }
+    
+    .progress-log {
+      color: #00ff00;
+      font-family: monospace;
+      font-size: 12px;
+      max-height: 150px;
+      overflow-y: auto;
+    }
+    
+    .progress-log .line {
+      margin: 2px 0;
+    }
+    
+    /* Results Section */
+    .results-section {
+      display: none;
+    }
+    
+    .results-section.show {
+      display: block;
+    }
+    
+    /* Vehicle Header */
+    .vehicle-header {
+      background: linear-gradient(135deg, #1a1a2e 0%, #2d3748 100%);
+      color: white;
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      gap: 24px;
+      align-items: center;
+    }
+    
+    .vehicle-image {
+      width: 160px;
+      height: 120px;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #444;
+    }
+    
+    .vehicle-image img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    
+    .vehicle-info h2 {
+      font-size: 1.5rem;
+      margin-bottom: 8px;
+    }
+    
+    .vehicle-info .details {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+      font-size: 14px;
+      opacity: 0.9;
+    }
+    
+    .vehicle-info .stock-id {
+      font-size: 12px;
+      opacity: 0.7;
+      margin-top: 8px;
+    }
+    
+    .market-position {
+      text-align: right;
+      padding: 16px 24px;
+      background: rgba(255,255,255,0.1);
+      border-radius: 8px;
+    }
+    
+    .market-position .position-value {
+      font-size: 2rem;
+      font-weight: bold;
+    }
+    
+    .market-position .position-label {
+      font-size: 12px;
+      opacity: 0.8;
+    }
+    
+    .market-position.below { color: #68d391; }
+    .market-position.above { color: #fc8181; }
+    .market-position.at { color: #f6e05e; }
+    
+    /* Two Column Layout */
+    .content-grid {
+      display: grid;
+      grid-template-columns: 1fr 400px;
+      gap: 24px;
+    }
+    
+    @media (max-width: 1200px) {
+      .content-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    
+    /* Insights Panel */
+    .insights-panel {
+      background: white;
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    }
+    
+    .insights-panel h3 {
+      margin-bottom: 16px;
+      color: #1a1a2e;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    
+    .insight-card {
+      border-left: 4px solid #28a745;
+      background: #f8faf8;
+      padding: 16px;
+      margin-bottom: 16px;
+      border-radius: 0 8px 8px 0;
+    }
+    
+    .insight-card.priority-1 {
+      border-left-color: #dc3545;
+      background: #fef8f8;
+    }
+    
+    .insight-card.priority-2 {
+      border-left-color: #ffc107;
+      background: #fffef8;
+    }
+    
+    .insight-card .priority-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+    
+    .insight-card.priority-1 .priority-badge {
+      background: #dc3545;
+      color: white;
+    }
+    
+    .insight-card.priority-2 .priority-badge {
+      background: #ffc107;
+      color: #333;
+    }
+    
+    .insight-card.priority-3 .priority-badge {
+      background: #28a745;
+      color: white;
+    }
+    
+    .insight-card h4 {
+      margin: 0 0 8px 0;
+      color: #1a1a2e;
+      font-size: 15px;
+    }
+    
+    .insight-card p {
+      color: #555;
+      font-size: 14px;
+      line-height: 1.6;
+      margin: 0;
+    }
+    
+    .insight-card .related-links {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid #e0e0e0;
+      font-size: 13px;
+    }
+    
+    .insight-card .related-links strong {
+      color: #666;
+      margin-right: 8px;
+    }
+    
+    .insight-card .related-links .competitor-ref {
+      display: inline-block;
+      background: #e8f4f8;
+      color: #2d6a7a;
+      padding: 4px 10px;
+      border-radius: 4px;
+      margin: 4px 6px 4px 0;
+      text-decoration: none;
+      font-size: 12px;
+      transition: background 0.2s;
+    }
+    
+    .insight-card .related-links .competitor-ref:hover {
+      background: #d0e8ef;
+      text-decoration: none;
+    }
+    
+    /* Comparison Table */
+    .comparison-section {
+      margin-top: 24px;
+      border: 1px solid #e0e0e0;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    
+    .comparison-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 16px;
+      background: #f8f9fa;
+      cursor: pointer;
+      user-select: none;
+    }
+    
+    .comparison-header:hover {
+      background: #f0f0f0;
+    }
+    
+    .comparison-header h3 {
+      margin: 0;
+      font-size: 14px;
+      color: #1a1a2e;
+    }
+    
+    .toggle-icon {
+      font-size: 12px;
+      color: #666;
+      transition: transform 0.2s;
+    }
+    
+    .toggle-icon.collapsed {
+      transform: rotate(-90deg);
+    }
+    
+    .comparison-content {
+      max-height: 500px;
+      overflow: hidden;
+      transition: max-height 0.3s ease;
+    }
+    
+    .comparison-content.collapsed {
+      max-height: 0;
+    }
+    
+    .comparison-table-wrapper {
+      overflow-x: auto;
+      padding: 16px;
+    }
+    
+    .comparison-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    
+    .comparison-table th,
+    .comparison-table td {
+      padding: 10px 12px;
+      text-align: left;
+      border-bottom: 1px solid #eee;
+      white-space: nowrap;
+    }
+    
+    .comparison-table th {
+      background: #f8f9fa;
+      font-weight: 600;
+      color: #666;
+      text-transform: uppercase;
+      font-size: 11px;
+      letter-spacing: 0.5px;
+      position: sticky;
+      top: 0;
+    }
+    
+    .comparison-table tr:hover {
+      background: #f8f9fa;
+    }
+    
+    .comparison-table .our-vehicle {
+      background: #e8f4e8;
+      font-weight: 600;
+    }
+    
+    .comparison-table .our-vehicle:hover {
+      background: #dceadc;
+    }
+    
+    .comparison-table .advantage {
+      color: #28a745;
+      font-weight: 600;
+    }
+    
+    .comparison-table .disadvantage {
+      color: #dc3545;
+    }
+    
+    .comparison-table a {
+      color: #4a90a4;
+      text-decoration: none;
+    }
+    
+    .comparison-table a:hover {
+      text-decoration: underline;
+    }
+    
+    /* Sidebar */
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    
+    .sidebar-panel {
+      background: white;
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    }
+    
+    .sidebar-panel h3 {
+      font-size: 14px;
+      color: #666;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 16px;
+    }
+    
+    /* Market Overview */
+    .market-stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    
+    .market-stat {
+      text-align: center;
+      padding: 12px;
+      background: #f8f9fa;
+      border-radius: 8px;
+    }
+    
+    .market-stat .value {
+      font-size: 18px;
+      font-weight: bold;
+      color: #1a1a2e;
+    }
+    
+    .market-stat .label {
+      font-size: 11px;
+      color: #888;
+    }
+    
+    /* Competitors Grid */
+    .competitors-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: 400px;
+      overflow-y: auto;
+    }
+    
+    .competitor-card {
+      display: flex;
+      flex-direction: column;
+      padding: 12px;
+      background: #f8f9fa;
+      border-radius: 8px;
+      transition: background 0.2s;
+    }
+    
+    .competitor-card:hover {
+      background: #e8f4f8;
+    }
+    
+    .competitor-screenshot {
+      width: 100%;
+      height: 120px;
+      border-radius: 6px;
+      overflow: hidden;
+      background: #ddd;
+      margin-bottom: 10px;
+      cursor: pointer;
+    }
+    
+    .competitor-screenshot img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: top;
+      transition: opacity 0.2s;
+    }
+    
+    .competitor-screenshot:hover img {
+      opacity: 0.8;
+    }
+    
+    .competitor-info {
+      flex: 1;
+      min-width: 0;
+    }
+    
+    .competitor-info .title {
+      font-size: 13px;
+      font-weight: 600;
+      color: #1a1a2e;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    
+    .competitor-info .meta {
+      font-size: 12px;
+      color: #666;
+      margin-top: 4px;
+    }
+    
+    .competitor-info .deal-rating {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 600;
+      margin-top: 4px;
+    }
+    
+    .deal-rating.great { background: #d4edda; color: #155724; }
+    .deal-rating.good { background: #cce5ff; color: #004085; }
+    .deal-rating.fair { background: #fff3cd; color: #856404; }
+    .deal-rating.high { background: #f8d7da; color: #721c24; }
+    
+    .competitor-info .source {
+      font-size: 10px;
+      color: #888;
+      margin-top: 4px;
+    }
+    
+    .competitor-info .view-link {
+      display: inline-block;
+      margin-top: 8px;
+      font-size: 12px;
+      color: #4a90a4;
+      text-decoration: none;
+    }
+    
+    .competitor-info .view-link:hover {
+      text-decoration: underline;
+    }
+    
+    /* Screenshots */
+    .screenshots-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    
+    .screenshot-card {
+      border-radius: 8px;
+      overflow: hidden;
+      background: #f0f0f0;
+    }
+    
+    .screenshot-card img {
+      width: 100%;
+      height: auto;
+      display: block;
+      cursor: pointer;
+      transition: opacity 0.2s;
+    }
+    
+    .screenshot-card img:hover {
+      opacity: 0.8;
+    }
+    
+    .screenshot-card .label {
+      padding: 8px;
+      font-size: 11px;
+      color: #666;
+      text-align: center;
+      background: white;
+    }
+    
+    /* Cost Breakdown */
+    .cost-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 8px 0;
+      font-size: 13px;
+      border-bottom: 1px solid #eee;
+    }
+    
+    .cost-row:last-child {
+      border-bottom: none;
+      font-weight: bold;
+      padding-top: 12px;
+      margin-top: 4px;
+      border-top: 2px solid #ddd;
+    }
+    
+    /* Recent Insights Section */
+    .recent-section {
+      margin-top: 32px;
+      background: white;
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    }
+    
+    .recent-section h3 {
+      margin-bottom: 20px;
+      color: #1a1a2e;
+    }
+    
+    .recent-vehicle-group {
+      background: #f8f9fa;
+      border-radius: 8px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    
+    .recent-vehicle-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 12px;
+      border-bottom: 1px solid #e0e0e0;
+      margin-bottom: 12px;
+    }
+    
+    .recent-vehicle-name {
+      font-weight: 600;
+      color: #1a1a2e;
+    }
+    
+    .recent-vehicle-meta {
+      font-size: 12px;
+      color: #888;
+    }
+    
+    .recent-insight-item {
+      padding: 8px 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #eee;
+    }
+    
+    .recent-insight-item:last-child {
+      border-bottom: none;
+    }
+    
+    .recent-insight-headline {
+      font-size: 13px;
+      color: #333;
+    }
+    
+    .recent-insight-type {
+      font-size: 10px;
+      color: #888;
+      background: #e0e0e0;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+    
+    /* Empty State */
+    .empty-state {
+      text-align: center;
+      padding: 40px;
+      color: #888;
+    }
+    
+    .empty-state .icon {
+      font-size: 48px;
+      margin-bottom: 16px;
+    }
+    
+    /* Lightbox */
+    .lightbox {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0,0,0,0.9);
+      z-index: 1000;
+      justify-content: center;
+      align-items: center;
+      padding: 40px;
+    }
+    
+    .lightbox.show {
+      display: flex;
+    }
+    
+    .lightbox img {
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: 8px;
+    }
+    
+    .lightbox-close {
+      position: absolute;
+      top: 20px;
+      right: 30px;
+      color: white;
+      font-size: 30px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <!-- Header -->
+  <header class="header">
+    <h1>💡 Insights Admin</h1>
+    <div class="header-right">
+      <div class="stats-mini">
+        <span><strong id="statTotal">-</strong> Generated</span>
+        <span><strong id="statPending">-</strong> Pending</span>
+        <span>Total: <strong id="statCost">£0.00</strong></span>
+      </div>
+      <a href="/" class="back-link">← Back to Chat</a>
+    </div>
+  </header>
+  
+  <!-- Main Container -->
+  <div class="main-container">
+    <!-- Controls Bar -->
+    <div class="controls-bar">
+      <div class="control-group">
+        <label>Select Vehicle (oldest stock first)</label>
+        <select id="vehicleSelect" onchange="onVehicleSelect()">
+          <option value="">-- Loading... --</option>
+        </select>
+      </div>
+      <div class="control-group small">
+        <label>Radius</label>
+        <select id="radius">
+          <option value="25">25 miles</option>
+          <option value="50" selected>50 miles</option>
+          <option value="100">100 miles</option>
+        </select>
+      </div>
+      <div class="control-group small">
+        <label>Postcode (optional)</label>
+        <input type="text" id="postcode" placeholder="Auto" />
+      </div>
+      <button class="btn btn-primary" id="generateBtn" onclick="generateInsight()" disabled>
+        Generate Insight
+      </button>
+    </div>
+    
+    <!-- Progress Section -->
+    <div class="progress-section" id="progressSection">
+      <div class="progress-log" id="progressLog"></div>
+    </div>
+    
+    <!-- Results Section -->
+    <div class="results-section" id="resultsSection">
+      <!-- Vehicle Header -->
+      <div class="vehicle-header" id="vehicleHeader">
+        <div class="vehicle-image">
+          <img id="vehicleImage" src="" alt="Vehicle" />
+        </div>
+        <div class="vehicle-info">
+          <h2 id="vehicleTitle">-</h2>
+          <div class="details">
+            <span id="vehiclePrice">-</span>
+            <span id="vehicleMileage">-</span>
+            <span id="vehicleYear">-</span>
+            <span id="vehicleDays">-</span>
+          </div>
+          <div class="stock-id" id="vehicleStockId">-</div>
+        </div>
+        <div class="market-position" id="marketPosition">
+          <div class="position-value" id="positionValue">-</div>
+          <div class="position-label" id="positionLabel">vs market</div>
+        </div>
+      </div>
+      
+      <!-- Two Column Content -->
+      <div class="content-grid">
+        <!-- Left: Insights -->
+        <div class="insights-panel">
+          <h3>💡 Insights</h3>
+          <div id="insightsContainer">
+            <div class="empty-state">
+              <div class="icon">🔍</div>
+              <p>Select a vehicle and generate insights</p>
+            </div>
+          </div>
+          
+          <!-- Expandable Comparison Table -->
+          <div class="comparison-section" id="comparisonSection" style="display: none;">
+            <div class="comparison-header" onclick="toggleComparison()">
+              <h3>📊 Full Comparison Table</h3>
+              <span class="toggle-icon" id="comparisonToggle">▼</span>
+            </div>
+            <div class="comparison-content" id="comparisonContent">
+              <div class="comparison-table-wrapper">
+                <table class="comparison-table" id="comparisonTable">
+                  <thead></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <!-- Right: Sidebar -->
+        <div class="sidebar">
+          <!-- Market Overview -->
+          <div class="sidebar-panel">
+            <h3>Market Overview</h3>
+            <div class="market-stats" id="marketStats">
+              <div class="market-stat">
+                <div class="value" id="marketMin">-</div>
+                <div class="label">Min Price</div>
+              </div>
+              <div class="market-stat">
+                <div class="value" id="marketMax">-</div>
+                <div class="label">Max Price</div>
+              </div>
+              <div class="market-stat">
+                <div class="value" id="marketAvg">-</div>
+                <div class="label">Average</div>
+              </div>
+              <div class="market-stat">
+                <div class="value" id="marketCount">-</div>
+                <div class="label">Competitors</div>
+              </div>
+            </div>
+          </div>
+          
+          <!-- Competitors -->
+          <div class="sidebar-panel">
+            <h3>Competitors Analysed</h3>
+            <div class="competitors-grid" id="competitorsGrid">
+              <div class="empty-state">
+                <p>No data yet</p>
+              </div>
+            </div>
+          </div>
+          
+          <!-- Screenshots -->
+          <div class="sidebar-panel">
+            <h3>Search Screenshots</h3>
+            <div class="screenshots-grid" id="screenshotsGrid">
+              <div class="empty-state">
+                <p>No screenshots</p>
+              </div>
+            </div>
+          </div>
+          
+          <!-- Costs -->
+          <div class="sidebar-panel">
+            <h3>Generation Cost</h3>
+            <div class="cost-row">
+              <span>Scraping</span>
+              <span id="costScraping">£0.00</span>
+            </div>
+            <div class="cost-row">
+              <span>AI Analysis</span>
+              <span id="costAi">£0.00</span>
+            </div>
+            <div class="cost-row">
+              <span>Total</span>
+              <span id="costTotal">£0.00</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <!-- Recent Insights -->
+    <div class="recent-section">
+      <h3>📋 Recent Insights by Vehicle</h3>
+      <div id="recentInsights">
+        <div class="empty-state">
+          <p>No insights generated yet</p>
+        </div>
+      </div>
+    </div>
+  </div>
+  
+  <!-- Lightbox for screenshots -->
+  <div class="lightbox" id="lightbox" onclick="closeLightbox()">
+    <span class="lightbox-close">&times;</span>
+    <img id="lightboxImage" src="" alt="Screenshot" />
+  </div>
+  
+  <script>
+    let vehicles = [];
+    let selectedVehicle = null;
+    let lastResult = null;
+    
+    // Initialize
+    document.addEventListener('DOMContentLoaded', () => {
+      loadVehicles();
+      loadStats();
+    });
+    
+    async function loadVehicles() {
+      try {
+        const response = await fetch('/api/vehicles/search?limit=500&sortBy=days_in_stock&sortDir=desc');
+        const data = await response.json();
+        
+        if (data.success && data.data) {
+          vehicles = data.data;
+          const select = document.getElementById('vehicleSelect');
+          select.innerHTML = '<option value="">-- Select a vehicle --</option>';
+          
+          vehicles.forEach(v => {
+            const option = document.createElement('option');
+            option.value = v.stock_id;
+            const days = v.days_in_stock ? `${v.days_in_stock}d` : '-';
+            const price = v.price ? `£${v.price.toLocaleString()}` : '?';
+            const miles = v.mileage ? `${(v.mileage/1000).toFixed(0)}k` : '-';
+            option.textContent = `${v.manufacturer || '?'} ${v.model || ''} | ${price} | ${miles} | ${days} | #${v.stock_id}`;
+            select.appendChild(option);
+          });
+        }
+      } catch (error) {
+        console.error('Failed to load vehicles:', error);
+      }
+    }
+    
+    async function loadStats() {
+      try {
+        const response = await fetch('/api/insights/stats');
+        const data = await response.json();
+        
+        if (data.success) {
+          document.getElementById('statTotal').textContent = data.total || 0;
+          document.getElementById('statPending').textContent = data.byStatus?.pending || 0;
+          document.getElementById('statCost').textContent = `£${(data.costs?.total || 0).toFixed(2)}`;
+          
+          displayRecentInsights(data.recent || []);
+        }
+      } catch (error) {
+        console.error('Failed to load stats:', error);
+      }
+    }
+    
+    function onVehicleSelect() {
+      const stockId = document.getElementById('vehicleSelect').value;
+      const btn = document.getElementById('generateBtn');
+      
+      if (!stockId) {
+        btn.disabled = true;
+        selectedVehicle = null;
+        return;
+      }
+      
+      selectedVehicle = vehicles.find(v => v.stock_id == stockId);
+      btn.disabled = !selectedVehicle;
+    }
+    
+    async function generateInsight() {
+      if (!selectedVehicle) return;
+      
+      const stockId = selectedVehicle.stock_id;
+      const radius = document.getElementById('radius').value;
+      const postcode = document.getElementById('postcode').value.trim();
+      
+      const btn = document.getElementById('generateBtn');
+      const progressSection = document.getElementById('progressSection');
+      const progressLog = document.getElementById('progressLog');
+      const resultsSection = document.getElementById('resultsSection');
+      
+      btn.disabled = true;
+      btn.textContent = 'Generating...';
+      progressLog.innerHTML = '';
+      progressSection.classList.add('show');
+      
+      addLog('Starting insight generation...');
+      addLog(`Vehicle: ${selectedVehicle.manufacturer} ${selectedVehicle.model}`);
+      
+      try {
+        const response = await fetch('/api/insights/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ stockId, radius: Number(radius), postcode: postcode || undefined })
+        });
+        
+        const data = await response.json();
+        lastResult = data;
+        
+        if (data.success) {
+          addLog('✅ Complete!');
+          displayResults(data);
+          resultsSection.classList.add('show');
+          loadStats();
+        } else {
+          addLog(`❌ Error: ${data.error}`);
+        }
+      } catch (error) {
+        addLog(`❌ Error: ${error.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Generate Insight';
+      }
+    }
+    
+    function addLog(message) {
+      const log = document.getElementById('progressLog');
+      const line = document.createElement('div');
+      line.className = 'line';
+      line.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+      log.appendChild(line);
+      log.scrollTop = log.scrollHeight;
+    }
+    
+    function displayResults(data) {
+      // Vehicle header
+      const v = data.vehicle;
+      document.getElementById('vehicleTitle').textContent = 
+        `${v.manufacturer || ''} ${v.model || ''} ${v.derivative || ''}`.trim();
+      document.getElementById('vehiclePrice').textContent = `£${(v.price || 0).toLocaleString()}`;
+      document.getElementById('vehicleMileage').textContent = `${(v.mileage || 0).toLocaleString()} miles`;
+      document.getElementById('vehicleYear').textContent = v.year || '-';
+      document.getElementById('vehicleDays').textContent = `${v.daysInStock || 0} days in stock`;
+      document.getElementById('vehicleStockId').textContent = `Stock #${v.stockId}`;
+      
+      // Vehicle image
+      const vehicleImg = document.getElementById('vehicleImage');
+      if (v.images && v.images.length > 0) {
+        vehicleImg.src = v.images[0];
+      } else {
+        vehicleImg.style.display = 'none';
+      }
+      
+      // Market position
+      const mo = data.marketOverview;
+      const positionEl = document.getElementById('marketPosition');
+      const positionValue = document.getElementById('positionValue');
+      const positionLabel = document.getElementById('positionLabel');
+      
+      positionEl.className = 'market-position';
+      if (mo.priceDiffPercent < -3) {
+        positionValue.textContent = `${Math.abs(mo.priceDiffPercent)}% below`;
+        positionEl.classList.add('below');
+      } else if (mo.priceDiffPercent > 3) {
+        positionValue.textContent = `${mo.priceDiffPercent}% above`;
+        positionEl.classList.add('above');
+      } else {
+        positionValue.textContent = 'At market';
+        positionEl.classList.add('at');
+      }
+      positionLabel.textContent = `Avg: £${(mo.avgPrice || 0).toLocaleString()}`;
+      
+      // Market stats
+      document.getElementById('marketMin').textContent = `£${(mo.minPrice || 0).toLocaleString()}`;
+      document.getElementById('marketMax').textContent = `£${(mo.maxPrice || 0).toLocaleString()}`;
+      document.getElementById('marketAvg').textContent = `£${(mo.avgPrice || 0).toLocaleString()}`;
+      document.getElementById('marketCount').textContent = mo.totalCompetitors || 0;
+      
+      // Insights
+      const insightsContainer = document.getElementById('insightsContainer');
+      if (data.insights && data.insights.length > 0) {
+        insightsContainer.innerHTML = data.insights.map((insight, idx) => {
+          const priorityLabels = { 1: 'URGENT', 2: 'IMPORTANT', 3: 'SUGGESTED' };
+          
+          // Build related competitor links with proper labels
+          let relatedHtml = '';
+          if (insight.relatedCompetitors && insight.relatedCompetitors.length > 0 && data.competitors) {
+            const links = insight.relatedCompetitors
+              .map(i => {
+                const c = data.competitors[i - 1];
+                if (!c || !c.link) return null;
+                // Create a short label: "2018 Mondeo £12,799"
+                const year = c.year || '';
+                const model = c.title ? c.title.split(' ').slice(1, 3).join(' ') : 'Vehicle';
+                const price = c.price ? `£${c.price.toLocaleString()}` : '';
+                const label = `${year} ${model} ${price}`.trim();
+                return `<a href="${c.link}" target="_blank" class="competitor-ref">${escapeHtml(label)}</a>`;
+              })
+              .filter(Boolean)
+              .join('');
+            if (links) {
+              relatedHtml = `<div class="related-links"><strong>Compare:</strong> ${links}</div>`;
+            }
+          }
+          
+          return `
+            <div class="insight-card priority-${insight.priority}">
+              <span class="priority-badge">${priorityLabels[insight.priority] || 'INFO'}</span>
+              <h4>${escapeHtml(insight.headline)}</h4>
+              <p>${escapeHtml(insight.detail)}</p>
+              ${relatedHtml}
+            </div>
+          `;
+        }).join('');
+      } else {
+        insightsContainer.innerHTML = '<p>No insights generated</p>';
+      }
+      
+      // Build comparison table
+      buildComparisonTable(data);
+      
+      // Competitors
+      const competitorsGrid = document.getElementById('competitorsGrid');
+      if (data.competitors && data.competitors.length > 0) {
+        competitorsGrid.innerHTML = data.competitors.map(c => {
+          const dealClass = getDealRatingClass(c.dealRating);
+          // Get screenshot filename from path
+          const screenshotUrl = c.screenshot ? c.screenshot : null;
+          
+          return `
+            <div class="competitor-card">
+              ${screenshotUrl ? `
+                <div class="competitor-screenshot" onclick="openLightbox('${screenshotUrl}')">
+                  <img src="${screenshotUrl}" alt="Screenshot" />
+                </div>
+              ` : ''}
+              <div class="competitor-info">
+                <div class="title">${escapeHtml(c.title || '-')}</div>
+                <div class="meta">£${(c.price || 0).toLocaleString()} • ${(c.mileage || 0).toLocaleString()} mi • ${c.year || '-'}</div>
+                ${c.dealRating ? `<span class="deal-rating ${dealClass}">${escapeHtml(c.dealRating)}</span>` : ''}
+                <div class="source">${escapeHtml(c.sources?.join(' + ') || c.source || '')}</div>
+                <a href="${c.link}" target="_blank" class="view-link">View on ${c.source || 'site'} →</a>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } else {
+        competitorsGrid.innerHTML = '<p>No competitors</p>';
+      }
+      
+      // Screenshots
+      const screenshotsGrid = document.getElementById('screenshotsGrid');
+      if (data.screenshots && data.screenshots.length > 0) {
+        screenshotsGrid.innerHTML = data.screenshots.map(s => `
+          <div class="screenshot-card">
+            <img src="/screenshots/${s.path.split('/').pop()}" alt="${s.source}" onclick="openLightbox(this.src)" />
+            <div class="label">${s.source}</div>
+          </div>
+        `).join('');
+      } else if (data.searchUrls) {
+        screenshotsGrid.innerHTML = `
+          <div style="grid-column: span 2; text-align: center; padding: 20px;">
+            <p style="margin-bottom: 10px; color: #888;">View search results:</p>
+            ${data.searchUrls.autotrader ? `<a href="${data.searchUrls.autotrader}" target="_blank" style="display: block; margin: 5px 0; color: #4a90a4;">AutoTrader Search →</a>` : ''}
+            ${data.searchUrls.cargurus ? `<a href="${data.searchUrls.cargurus}" target="_blank" style="display: block; margin: 5px 0; color: #4a90a4;">CarGurus Search →</a>` : ''}
+          </div>
+        `;
+      }
+      
+      // Costs
+      document.getElementById('costScraping').textContent = `£${(data.costs?.scraping_cost || 0).toFixed(2)}`;
+      document.getElementById('costAi').textContent = `£${(data.costs?.ai_cost || 0).toFixed(4)}`;
+      document.getElementById('costTotal').textContent = `£${(data.costs?.total_cost || 0).toFixed(4)}`;
+    }
+    
+    function getDealRatingClass(rating) {
+      if (!rating) return '';
+      const r = rating.toLowerCase();
+      if (r.includes('great')) return 'great';
+      if (r.includes('good')) return 'good';
+      if (r.includes('fair')) return 'fair';
+      if (r.includes('high') || r.includes('over')) return 'high';
+      return '';
+    }
+    
+    function escapeHtml(text) {
+      if (!text) return '';
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+    
+    function toggleComparison() {
+      const content = document.getElementById('comparisonContent');
+      const toggle = document.getElementById('comparisonToggle');
+      content.classList.toggle('collapsed');
+      toggle.classList.toggle('collapsed');
+    }
+    
+    function buildComparisonTable(data) {
+      const section = document.getElementById('comparisonSection');
+      const table = document.getElementById('comparisonTable');
+      
+      if (!data.competitors || data.competitors.length === 0) {
+        section.style.display = 'none';
+        return;
+      }
+      
+      section.style.display = 'block';
+      
+      const v = data.vehicle;
+      const competitors = data.competitors;
+      
+      // Build header
+      const thead = table.querySelector('thead');
+      thead.innerHTML = `
+        <tr>
+          <th>Vehicle</th>
+          <th>Price</th>
+          <th>Mileage</th>
+          <th>Year</th>
+          <th>Owners</th>
+          <th>Service</th>
+          <th>Features</th>
+          <th>Link</th>
+        </tr>
+      `;
+      
+      // Build our vehicle row
+      const ourRow = `
+        <tr class="our-vehicle">
+          <td><strong>YOUR VEHICLE</strong><br>${escapeHtml(v.manufacturer || '')} ${escapeHtml(v.model || '')}</td>
+          <td>£${(v.price || 0).toLocaleString()}</td>
+          <td class="advantage">${(v.mileage || 0).toLocaleString()}</td>
+          <td>${v.year || '-'}</td>
+          <td>${v.previousOwners || '-'}</td>
+          <td>${v.serviceHistory || '-'}</td>
+          <td>${v.imageCount || 0} photos</td>
+          <td>-</td>
+        </tr>
+      `;
+      
+      // Build competitor rows
+      const competitorRows = competitors.map((c, i) => {
+        const details = c.details || {};
+        
+        // Determine if this is better/worse for mileage
+        const mileageClass = c.mileage > v.mileage ? 'advantage' : (c.mileage < v.mileage ? 'disadvantage' : '');
+        const priceClass = c.price < v.price ? 'disadvantage' : (c.price > v.price ? 'advantage' : '');
+        
+        // Truncate features
+        const features = details.features ? details.features.slice(0, 3).join(', ') : '-';
+        
+        return `
+          <tr>
+            <td>
+              <strong>#${i + 1}</strong> 
+              ${escapeHtml(c.title || '-').substring(0, 40)}
+              ${c.dealRating ? `<br><small style="color: #28a745;">${escapeHtml(c.dealRating)}</small>` : ''}
+            </td>
+            <td class="${priceClass}">£${(c.price || 0).toLocaleString()}</td>
+            <td class="${mileageClass}">${(c.mileage || 0).toLocaleString()}</td>
+            <td>${c.year || '-'}</td>
+            <td>${details.owners || '-'}</td>
+            <td>${details.serviceHistory || '-'}</td>
+            <td title="${escapeHtml(details.features?.join(', ') || '')}">${escapeHtml(features)}</td>
+            <td><a href="${c.link}" target="_blank">View →</a></td>
+          </tr>
+        `;
+      }).join('');
+      
+      const tbody = table.querySelector('tbody');
+      tbody.innerHTML = ourRow + competitorRows;
+    }
+    
+    function displayRecentInsights(insights) {
+      const container = document.getElementById('recentInsights');
+      
+      if (!insights || insights.length === 0) {
+        container.innerHTML = '<div class="empty-state"><p>No insights generated yet</p></div>';
+        return;
+      }
+      
+      // Group by vehicle
+      const grouped = {};
+      insights.forEach(i => {
+        const key = i.stock_id;
+        if (!grouped[key]) {
+          grouped[key] = {
+            stockId: i.stock_id,
+            manufacturer: i.manufacturer,
+            model: i.model,
+            insights: []
+          };
+        }
+        grouped[key].insights.push(i);
+      });
+      
+      container.innerHTML = Object.values(grouped).map(group => `
+        <div class="recent-vehicle-group">
+          <div class="recent-vehicle-header">
+            <span class="recent-vehicle-name">${group.manufacturer || ''} ${group.model || ''}</span>
+            <span class="recent-vehicle-meta">Stock #${group.stockId}</span>
+          </div>
+          ${group.insights.map(i => `
+            <div class="recent-insight-item">
+              <span class="recent-insight-headline">${i.headline}</span>
+              <span class="recent-insight-type">${i.insight_type}</span>
+            </div>
+          `).join('')}
+        </div>
+      `).join('');
+    }
+    
+    function openLightbox(src) {
+      document.getElementById('lightboxImage').src = src;
+      document.getElementById('lightbox').classList.add('show');
+    }
+    
+    function closeLightbox() {
+      document.getElementById('lightbox').classList.remove('show');
+    }
+  </script>
+</body>
+</html>

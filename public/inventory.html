@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Inventory Browser - Cognition Assistant</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #f8fafc;
+      color: #1e293b;
+      padding: 20px;
+    }
+
+    .container {
+      max-width: 1600px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      margin-bottom: 20px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    h1 a {
+      font-size: 0.875rem;
+      color: #2563eb;
+      text-decoration: none;
+    }
+
+    h1 a:hover {
+      text-decoration: underline;
+    }
+
+    .filters {
+      background: white;
+      padding: 16px;
+      border-radius: 8px;
+      margin-bottom: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: flex-end;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+
+    .filter-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .filter-group label {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #64748b;
+      text-transform: uppercase;
+    }
+
+    .filter-group select,
+    .filter-group input {
+      padding: 8px 12px;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      min-width: 140px;
+    }
+
+    .filter-group select:focus,
+    .filter-group input:focus {
+      outline: none;
+      border-color: #2563eb;
+    }
+
+    button {
+      padding: 8px 16px;
+      background: #2563eb;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: #1d4ed8;
+    }
+
+    button.secondary {
+      background: #e2e8f0;
+      color: #1e293b;
+    }
+
+    button.secondary:hover {
+      background: #cbd5e1;
+    }
+
+    .stats {
+      background: white;
+      padding: 16px;
+      border-radius: 8px;
+      margin-bottom: 20px;
+      display: flex;
+      gap: 24px;
+      flex-wrap: wrap;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+
+    .stat {
+      text-align: center;
+    }
+
+    .stat-value {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: #2563eb;
+    }
+
+    .stat-label {
+      font-size: 0.75rem;
+      color: #64748b;
+    }
+
+    .table-container {
+      background: white;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8125rem;
+    }
+
+    th {
+      background: #f1f5f9;
+      padding: 10px 12px;
+      text-align: left;
+      font-weight: 600;
+      color: #475569;
+      border-bottom: 2px solid #e2e8f0;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    th:hover {
+      background: #e2e8f0;
+    }
+
+    td {
+      padding: 10px 12px;
+      border-bottom: 1px solid #e2e8f0;
+      vertical-align: middle;
+    }
+
+    tr.vehicle-row {
+      cursor: pointer;
+    }
+
+    tr.vehicle-row:hover {
+      background: #f8fafc;
+    }
+
+    tr.vehicle-row.expanded {
+      background: #eff6ff;
+    }
+
+    .expand-icon {
+      display: inline-block;
+      width: 20px;
+      transition: transform 0.2s;
+    }
+
+    tr.expanded .expand-icon {
+      transform: rotate(90deg);
+    }
+
+    .stock-id {
+      font-family: monospace;
+      font-weight: 600;
+      color: #2563eb;
+    }
+
+    .price {
+      font-weight: 600;
+      color: #10b981;
+    }
+
+    .tag {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 0.7rem;
+      background: #e2e8f0;
+    }
+
+    .tag.electric { background: #dcfce7; color: #166534; }
+    .tag.petrol { background: #fef3c7; color: #92400e; }
+    .tag.diesel { background: #fee2e2; color: #991b1b; }
+    .tag.hybrid { background: #e0f2fe; color: #0369a1; }
+
+    .tag.active { background: #dcfce7; color: #166534; }
+    .tag.reserved { background: #fef3c7; color: #92400e; }
+    .tag.sold { background: #fee2e2; color: #991b1b; }
+    .tag.draft { background: #e2e8f0; color: #475569; }
+
+    .mileage {
+      color: #64748b;
+    }
+
+    .loading {
+      text-align: center;
+      padding: 40px;
+      color: #64748b;
+    }
+
+    .no-results {
+      text-align: center;
+      padding: 40px;
+      color: #64748b;
+    }
+
+    .pagination {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px;
+      background: #f8fafc;
+      border-top: 1px solid #e2e8f0;
+    }
+
+    .pagination-info {
+      color: #64748b;
+      font-size: 0.875rem;
+    }
+
+    /* Expanded row details */
+    .details-row {
+      display: none;
+    }
+
+    .details-row.show {
+      display: table-row;
+    }
+
+    .details-row td {
+      background: #f8fafc;
+      padding: 0;
+    }
+
+    .details-content {
+      padding: 20px;
+    }
+
+    .details-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 20px;
+    }
+
+    .details-section {
+      background: white;
+      border-radius: 8px;
+      padding: 16px;
+      border: 1px solid #e2e8f0;
+    }
+
+    .details-section h3 {
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: #1e293b;
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+
+    .details-list {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .details-item {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .details-label {
+      font-size: 0.7rem;
+      color: #64748b;
+      text-transform: uppercase;
+    }
+
+    .details-value {
+      font-size: 0.8125rem;
+      color: #1e293b;
+      word-break: break-word;
+    }
+
+    .details-value.empty {
+      color: #cbd5e1;
+      font-style: italic;
+    }
+
+    .details-value.highlight {
+      color: #2563eb;
+      font-weight: 600;
+    }
+
+    .details-full-width {
+      grid-column: 1 / -1;
+    }
+
+    .options-text {
+      font-size: 0.75rem;
+      line-height: 1.5;
+      max-height: 150px;
+      overflow-y: auto;
+      background: #f8fafc;
+      padding: 8px;
+      border-radius: 4px;
+    }
+
+    .image-gallery {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 8px 0;
+    }
+
+    .image-gallery img {
+      width: 100px;
+      height: 75px;
+      object-fit: cover;
+      border-radius: 4px;
+      border: 1px solid #e2e8f0;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>
+      📋 Inventory Browser
+      <a href="/">← Back to Chat</a>
+    </h1>
+
+    <div class="stats" id="stats">
+      <div class="stat">
+        <div class="stat-value" id="totalVehicles">-</div>
+        <div class="stat-label">Total Vehicles</div>
+      </div>
+      <div class="stat">
+        <div class="stat-value" id="activeCount">-</div>
+        <div class="stat-label">Active</div>
+      </div>
+      <div class="stat">
+        <div class="stat-value" id="electricCount">-</div>
+        <div class="stat-label">Electric</div>
+      </div>
+      <div class="stat">
+        <div class="stat-value" id="avgPrice">-</div>
+        <div class="stat-label">Avg Price</div>
+      </div>
+      <div class="stat">
+        <div class="stat-value" id="avgDays">-</div>
+        <div class="stat-label">Avg Days in Stock</div>
+      </div>
+    </div>
+
+    <div class="filters">
+      <div class="filter-group">
+        <label>Fuel Type</label>
+        <select id="fuelType">
+          <option value="">All</option>
+          <option value="Electric">Electric</option>
+          <option value="Petrol">Petrol</option>
+          <option value="Diesel">Diesel</option>
+          <option value="Hybrid">Hybrid</option>
+          <option value="Petrol Hybrid">Petrol Hybrid</option>
+        </select>
+      </div>
+      <div class="filter-group">
+        <label>Manufacturer</label>
+        <select id="manufacturer">
+          <option value="">All</option>
+        </select>
+      </div>
+      <div class="filter-group">
+        <label>Status</label>
+        <select id="lifecycleState">
+          <option value="">All</option>
+          <option value="Active">Active</option>
+          <option value="Reserved">Reserved</option>
+          <option value="Sold">Sold</option>
+          <option value="Draft">Draft</option>
+        </select>
+      </div>
+      <div class="filter-group">
+        <label>Max Price</label>
+        <input type="number" id="maxPrice" placeholder="e.g. 20000">
+      </div>
+      <div class="filter-group">
+        <label>Max Images</label>
+        <input type="number" id="maxImages" placeholder="e.g. 5">
+      </div>
+      <div class="filter-group">
+        <label>Min Days in Stock</label>
+        <input type="number" id="minDaysInStock" placeholder="e.g. 30">
+      </div>
+      <div class="filter-group">
+        <label>Limit</label>
+        <select id="limit">
+          <option value="50">50</option>
+          <option value="100" selected>100</option>
+          <option value="200">200</option>
+          <option value="500">500</option>
+        </select>
+      </div>
+      <button onclick="loadVehicles()">Search</button>
+      <button class="secondary" onclick="resetFilters()">Reset</button>
+    </div>
+
+    <div class="table-container">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:30px;"></th>
+            <th onclick="sortBy('stock_id')">Stock ID</th>
+            <th onclick="sortBy('manufacturer')">Make</th>
+            <th onclick="sortBy('model')">Model</th>
+            <th onclick="sortBy('year_of_manufacture')">Year</th>
+            <th onclick="sortBy('price')">Price</th>
+            <th onclick="sortBy('mileage')">Mileage</th>
+            <th onclick="sortBy('fuel_type')">Fuel</th>
+            <th onclick="sortBy('colour')">Colour</th>
+            <th onclick="sortBy('lifecycle_state')">Status</th>
+            <th onclick="sortBy('days_in_stock')">Days</th>
+            <th onclick="sortBy('image_count')">Imgs</th>
+            <th onclick="sortBy('view_count')">Views</th>
+          </tr>
+        </thead>
+        <tbody id="vehicleTable">
+          <tr><td colspan="13" class="loading">Loading...</td></tr>
+        </tbody>
+      </table>
+      <div class="pagination">
+        <div class="pagination-info" id="paginationInfo">-</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentSort = { field: 'stock_id', dir: 'asc' };
+    let vehicles = [];
+    let expandedRows = new Set();
+
+    // Load stats on page load
+    async function loadStats() {
+      try {
+        const response = await fetch('/api/stats');
+        const data = await response.json();
+        
+        document.getElementById('totalVehicles').textContent = data.totalVehicles || 0;
+        
+        const active = data.byLifecycleState?.find(s => s.lifecycle_state === 'Active');
+        document.getElementById('activeCount').textContent = active?.count || 0;
+        
+        const electric = data.byFuelType?.find(f => f.fuel_type === 'Electric');
+        document.getElementById('electricCount').textContent = electric?.count || 0;
+        
+        document.getElementById('avgPrice').textContent = data.priceRange?.avgPrice 
+          ? '£' + Math.round(data.priceRange.avgPrice).toLocaleString()
+          : '-';
+
+        document.getElementById('avgDays').textContent = data.daysInStock?.avgDays || '-';
+
+        // Populate manufacturer dropdown
+        const manufacturerSelect = document.getElementById('manufacturer');
+        if (data.byManufacturer) {
+          data.byManufacturer.forEach(m => {
+            if (m.manufacturer) {
+              const option = document.createElement('option');
+              option.value = m.manufacturer;
+              option.textContent = `${m.manufacturer} (${m.count})`;
+              manufacturerSelect.appendChild(option);
+            }
+          });
+        }
+      } catch (error) {
+        console.error('Failed to load stats:', error);
+      }
+    }
+
+    // Load vehicles with filters
+    async function loadVehicles() {
+      const tbody = document.getElementById('vehicleTable');
+      tbody.innerHTML = '<tr><td colspan="13" class="loading">Loading...</td></tr>';
+      expandedRows.clear();
+
+      const params = new URLSearchParams();
+      
+      const fuelType = document.getElementById('fuelType').value;
+      const manufacturer = document.getElementById('manufacturer').value;
+      const lifecycleState = document.getElementById('lifecycleState').value;
+      const maxPrice = document.getElementById('maxPrice').value;
+      const maxImages = document.getElementById('maxImages').value;
+      const minDaysInStock = document.getElementById('minDaysInStock').value;
+      const limit = document.getElementById('limit').value;
+
+      if (fuelType) params.set('fuelType', fuelType);
+      if (manufacturer) params.set('manufacturer', manufacturer);
+      if (lifecycleState) params.set('lifecycleState', lifecycleState);
+      if (maxPrice) params.set('maxPrice', maxPrice);
+      if (maxImages) params.set('maxImages', maxImages);
+      if (minDaysInStock) params.set('minDaysInStock', minDaysInStock);
+      if (limit) params.set('limit', limit);
+      params.set('sortBy', currentSort.field);
+      params.set('sortDir', currentSort.dir);
+
+      try {
+        const response = await fetch(`/api/vehicles/search?${params}`);
+        const data = await response.json();
+        vehicles = data.data || [];
+        renderTable();
+        document.getElementById('paginationInfo').textContent = 
+          `Showing ${vehicles.length} vehicle${vehicles.length !== 1 ? 's' : ''}`;
+      } catch (error) {
+        console.error('Failed to load vehicles:', error);
+        tbody.innerHTML = '<tr><td colspan="13" class="no-results">Error loading vehicles</td></tr>';
+      }
+    }
+
+    // Render the table
+    function renderTable() {
+      const tbody = document.getElementById('vehicleTable');
+      
+      if (vehicles.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="13" class="no-results">No vehicles found</td></tr>';
+        return;
+      }
+
+      let html = '';
+      vehicles.forEach((v, index) => {
+        const isExpanded = expandedRows.has(index);
+        
+        // Main row
+        html += `
+          <tr class="vehicle-row ${isExpanded ? 'expanded' : ''}" onclick="toggleRow(${index})">
+            <td><span class="expand-icon">▶</span></td>
+            <td class="stock-id">${v.stock_id || '-'}</td>
+            <td>${v.manufacturer || '-'}</td>
+            <td>${v.model || '-'}</td>
+            <td>${v.year_of_manufacture || '-'}</td>
+            <td class="price">£${(v.price || 0).toLocaleString()}</td>
+            <td class="mileage">${(v.mileage || 0).toLocaleString()}</td>
+            <td><span class="tag ${getFuelClass(v.fuel_type)}">${v.fuel_type || '-'}</span></td>
+            <td>${v.colour || '-'}</td>
+            <td><span class="tag ${getStatusClass(v.lifecycle_state)}">${v.lifecycle_state || '-'}</span></td>
+            <td>${v.days_in_stock ?? '-'}</td>
+            <td>${v.image_count || 0}</td>
+            <td>${v.view_count ?? '-'}</td>
+          </tr>
+        `;
+        
+        // Details row
+        html += `
+          <tr class="details-row ${isExpanded ? 'show' : ''}" id="details-${index}">
+            <td colspan="13">
+              ${renderDetails(v)}
+            </td>
+          </tr>
+        `;
+      });
+
+      tbody.innerHTML = html;
+    }
+
+    function renderDetails(v) {
+      // Parse images
+      let images = [];
+      try {
+        images = typeof v.images === 'string' ? JSON.parse(v.images) : (v.images || []);
+      } catch (e) {}
+
+      return `
+        <div class="details-content">
+          <div class="details-grid">
+            <!-- Core Info -->
+            <div class="details-section">
+              <h3>🚗 Vehicle Details</h3>
+              <div class="details-list">
+                ${detailItem('Stock ID', v.stock_id)}
+                ${detailItem('Cosmos ID', v.cosmos_vehicle_id)}
+                ${detailItem('VIN', v.vin)}
+                ${detailItem('Registration', v.registration)}
+                ${detailItem('Reg Date', formatDate(v.registration_date))}
+                ${detailItem('Derivative', v.derivative, true)}
+              </div>
+            </div>
+
+            <!-- Pricing -->
+            <div class="details-section">
+              <h3>💰 Pricing</h3>
+              <div class="details-list">
+                ${detailItem('Price', formatPrice(v.price), false, true)}
+                ${detailItem('Was Price', formatPrice(v.was_price))}
+                ${detailItem('Trade Price', formatPrice(v.trade_price))}
+                ${detailItem('Purchase Price', formatPrice(v.purchase_price))}
+                ${detailItem('Admin Fee', formatPrice(v.admin_fee))}
+                ${detailItem('RRP', formatPrice(v.manufacturer_rrp))}
+              </div>
+            </div>
+
+            <!-- Stock Info -->
+            <div class="details-section">
+              <h3>📦 Stock Info</h3>
+              <div class="details-list">
+                ${detailItem('Status', v.lifecycle_state)}
+                ${detailItem('Condition', v.ownership_condition)}
+                ${detailItem('Date Added', formatDate(v.date_added))}
+                ${detailItem('Days in Stock', v.days_in_stock, false, true)}
+                ${detailItem('View Count', v.view_count)}
+                ${detailItem('City', v.city)}
+              </div>
+            </div>
+
+            <!-- Engine & Performance -->
+            <div class="details-section">
+              <h3>⚡ Engine & Performance</h3>
+              <div class="details-list">
+                ${detailItem('Engine Size', v.engine_size ? v.engine_size + 'cc' : null)}
+                ${detailItem('BHP', v.bhp)}
+                ${detailItem('Torque', v.torque)}
+                ${detailItem('Cylinders', v.cylinders)}
+                ${detailItem('Max Speed', v.max_speed_mph ? v.max_speed_mph + ' mph' : null)}
+                ${detailItem('0-60', v.acceleration_0_to_60 ? v.acceleration_0_to_60 + 's' : null)}
+              </div>
+            </div>
+
+            <!-- Fuel & Emissions -->
+            <div class="details-section">
+              <h3>⛽ Fuel & Emissions</h3>
+              <div class="details-list">
+                ${detailItem('Fuel Type', v.fuel_type)}
+                ${detailItem('Transmission', v.transmission)}
+                ${detailItem('MPG', v.mpg)}
+                ${detailItem('WLTP MPG', v.wltp_mpg_combined)}
+                ${detailItem('CO2', v.co2 ? v.co2 + ' g/km' : null)}
+                ${detailItem('Tax Band', v.tax_band)}
+                ${detailItem('Tax Cost', formatPrice(v.tax_cost))}
+                ${detailItem('ULEZ Compliant', v.ulez_compliant ? 'Yes' : 'No')}
+              </div>
+            </div>
+
+            <!-- EV / Battery (if applicable) -->
+            ${v.battery_capacity || v.battery_range_miles ? `
+            <div class="details-section">
+              <h3>🔋 Battery / EV</h3>
+              <div class="details-list">
+                ${detailItem('Battery Capacity', v.battery_capacity ? v.battery_capacity + ' kWh' : null)}
+                ${detailItem('Usable Capacity', v.battery_capacity_usable ? v.battery_capacity_usable + ' kWh' : null)}
+                ${detailItem('Range', v.battery_range_miles ? v.battery_range_miles + ' miles' : null)}
+                ${detailItem('Battery Health', v.battery_state_of_health ? v.battery_state_of_health + '%' : null)}
+                ${detailItem('Charge Time (Rapid)', v.battery_charge_time_rapid ? v.battery_charge_time_rapid + ' mins' : null)}
+                ${detailItem('Battery Type', v.battery_type)}
+              </div>
+            </div>
+            ` : ''}
+
+            <!-- Dimensions -->
+            <div class="details-section">
+              <h3>📏 Dimensions</h3>
+              <div class="details-list">
+                ${detailItem('Doors', v.doors)}
+                ${detailItem('Seats', v.seats)}
+                ${detailItem('Body Type', v.body_type)}
+                ${detailItem('Length', v.length_mm ? v.length_mm + 'mm' : null)}
+                ${detailItem('Width', v.width_mm ? v.width_mm + 'mm' : null)}
+                ${detailItem('Height', v.height_mm ? v.height_mm + 'mm' : null)}
+                ${detailItem('Kerb Weight', v.kerb_weight ? v.kerb_weight + 'kg' : null)}
+                ${detailItem('Towing Capacity', v.towing_capacity ? v.towing_capacity + 'kg' : null)}
+              </div>
+            </div>
+
+            <!-- Appearance -->
+            <div class="details-section">
+              <h3>🎨 Appearance</h3>
+              <div class="details-list">
+                ${detailItem('Colour', v.colour)}
+                ${detailItem('Colour Group', v.colour_group)}
+                ${detailItem('Interior Colour', v.interior_colour)}
+                ${detailItem('Interior Trim', v.interior_trim)}
+                ${detailItem('Paint Type', v.paint_type)}
+              </div>
+            </div>
+
+            <!-- Service & History -->
+            <div class="details-section">
+              <h3>🔧 Service & History</h3>
+              <div class="details-list">
+                ${detailItem('Mileage', v.mileage ? v.mileage.toLocaleString() + ' mi' : null)}
+                ${detailItem('Previous Owners', v.previous_owners)}
+                ${detailItem('Service History', v.service_history)}
+                ${detailItem('Last Service', formatDate(v.last_service_date))}
+                ${detailItem('MOT Expiry', formatDate(v.mot_expiry_date))}
+                ${detailItem('Warranty (months)', v.warranty_months_on_purchase)}
+              </div>
+            </div>
+
+            <!-- Content -->
+            <div class="details-section details-full-width">
+              <h3>📝 Content</h3>
+              <div class="details-list">
+                ${detailItem('Attention Grabber', v.attention_grabber, true)}
+                ${detailItem('Description', v.description || '(empty)', true)}
+              </div>
+              ${v.options ? `
+                <div style="margin-top: 12px;">
+                  <div class="details-label">Options / Features</div>
+                  <div class="options-text">${v.options}</div>
+                </div>
+              ` : ''}
+            </div>
+
+            <!-- Images -->
+            ${images.length > 0 ? `
+            <div class="details-section details-full-width">
+              <h3>📷 Images (${images.length})</h3>
+              <div class="image-gallery">
+                ${images.slice(0, 10).map(img => `<img src="${img}" alt="Vehicle image" onerror="this.style.display='none'">`).join('')}
+                ${images.length > 10 ? `<span style="padding: 20px; color: #64748b;">+${images.length - 10} more</span>` : ''}
+              </div>
+            </div>
+            ` : ''}
+
+            <!-- Links -->
+            <div class="details-section">
+              <h3>🔗 Links</h3>
+              <div class="details-list">
+                ${v.cognition_url ? `
+                  <div class="details-item details-full-width">
+                    <a href="${v.cognition_url}" target="_blank" style="color: #2563eb;">Open in Cognition →</a>
+                  </div>
+                ` : ''}
+                ${v.video_url ? `
+                  <div class="details-item details-full-width">
+                    <a href="${v.video_url}" target="_blank" style="color: #2563eb;">Watch Video →</a>
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function detailItem(label, value, fullWidth = false, highlight = false) {
+      const isEmpty = value === null || value === undefined || value === '';
+      const displayValue = isEmpty ? '-' : value;
+      return `
+        <div class="details-item ${fullWidth ? 'details-full-width' : ''}">
+          <span class="details-label">${label}</span>
+          <span class="details-value ${isEmpty ? 'empty' : ''} ${highlight ? 'highlight' : ''}">${displayValue}</span>
+        </div>
+      `;
+    }
+
+    function formatPrice(value) {
+      if (!value) return null;
+      return '£' + Number(value).toLocaleString();
+    }
+
+    function formatDate(value) {
+      if (!value) return null;
+      try {
+        return new Date(value).toLocaleDateString();
+      } catch {
+        return value;
+      }
+    }
+
+    function toggleRow(index) {
+      if (expandedRows.has(index)) {
+        expandedRows.delete(index);
+      } else {
+        expandedRows.add(index);
+      }
+      renderTable();
+    }
+
+    function getFuelClass(fuel) {
+      if (!fuel) return '';
+      const f = fuel.toLowerCase();
+      if (f === 'electric') return 'electric';
+      if (f === 'petrol') return 'petrol';
+      if (f === 'diesel') return 'diesel';
+      if (f.includes('hybrid')) return 'hybrid';
+      return '';
+    }
+
+    function getStatusClass(status) {
+      if (!status) return '';
+      return status.toLowerCase();
+    }
+
+    function sortBy(field) {
+      if (currentSort.field === field) {
+        currentSort.dir = currentSort.dir === 'asc' ? 'desc' : 'asc';
+      } else {
+        currentSort.field = field;
+        currentSort.dir = 'asc';
+      }
+      loadVehicles();
+    }
+
+    function resetFilters() {
+      document.getElementById('fuelType').value = '';
+      document.getElementById('manufacturer').value = '';
+      document.getElementById('lifecycleState').value = '';
+      document.getElementById('maxPrice').value = '';
+      document.getElementById('maxImages').value = '';
+      document.getElementById('minDaysInStock').value = '';
+      document.getElementById('limit').value = '100';
+      currentSort = { field: 'stock_id', dir: 'asc' };
+      loadVehicles();
+    }
+
+    // Initialize
+    loadStats();
+    loadVehicles();
+  </script>
+</body>
+</html>

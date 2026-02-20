@@ -1,0 +1,7 @@
+node_modules/
+.env
+*.db
+data.ms/
+dumps/
+public/screenshots/
+meilisearch-enterprise-windows-amd64.exe
