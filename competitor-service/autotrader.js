@@ -295,16 +295,24 @@ async function searchAutoTrader(params, onProgress = null) {
             }
           }
           
+          // Fuel type
+          const fuelMatch = allText.match(/\b(Petrol|Diesel|Electric|Hybrid|Plug-in Hybrid|PHEV|Mild Hybrid)\b/i);
+          const fuelType = fuelMatch ? fuelMatch[1] : '';
+
+          // Transmission
+          const transMatch = allText.match(/\b(Manual|Automatic|Auto|CVT|Semi-Auto)\b/i);
+          const transmission = transMatch ? transMatch[1] : '';
+
           // Location/Distance - from search result cards
           // Note: dealer name is NOT available in search results, only in detail pages
           const locationMatch = allText.match(/([A-Za-z\s]+)\s*\((\d+)\s*miles?\)/i);
           const location = locationMatch ? locationMatch[1].trim() : '';
           const distance = locationMatch ? `${locationMatch[2]} miles` : '';
-          
+
           // Image
           const imgEl = card.querySelector('img[src*="cdn"], img[src*="atcdn"]');
           const image = imgEl?.src || '';
-          
+
           if (title || price) {
             results.push({
               title,
@@ -314,6 +322,8 @@ async function searchAutoTrader(params, onProgress = null) {
               year,
               regPlate,
               colour,
+              fuelType,
+              transmission,
               location,
               distance,
               link,

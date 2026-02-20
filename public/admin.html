@@ -1307,9 +1307,8 @@
         </tr>
       `;
 
-      // Our vehicle options (raw dump for now - AI will interpret later)
-      const ourOptionsRaw = v.options || v.features || '';
-      const ourOptions = ourOptionsRaw ? ourOptionsRaw.split(',').map(o => o.trim()).filter(Boolean) : [];
+      // Our vehicle normalized features (from feature-service)
+      const ourNormalized = v.normalizedFeatures || [];
 
       // Our vehicle row
       const ourRow = `
@@ -1322,7 +1321,7 @@
           <td>${fieldOrDash(v.fuelType)}</td>
           <td>${fieldOrDash(v.colour)}</td>
           <td>-</td>
-          <td class="cell-features">-</td>
+          <td class="cell-features">${ourNormalized.length > 0 ? ourNormalized.map(f => f.name).join(', ') : '-'}</td>
           <td class="cell-features">-</td>
           <td class="cell-notes">-</td>
           <td>-</td>
@@ -1338,16 +1337,14 @@
         const dealer = d.dealer || c.dealer || '';
         const location = d.location || '';
         const colour = d.colour || c.colour || '';
-        const fuelType = d.fuelType || '';
+        const fuelType = d.fuelType || c.fuelType || '';
 
-        // Raw features dump - just show what we collected
-        const theirFeatures = d.features || [];
-        const advantagesText = ourOptions.length > 0
-          ? ourOptions.slice(0, 5).join(', ') + (ourOptions.length > 5 ? ` (+${ourOptions.length - 5} more)` : '')
-          : '';
-        const disadvantagesText = theirFeatures.length > 0
-          ? theirFeatures.slice(0, 5).join(', ') + (theirFeatures.length > 5 ? ` (+${theirFeatures.length - 5} more)` : '')
-          : '';
+        // Feature comparison (normalized canonical terms)
+        const comparison = c.featureComparison || {};
+        const advantages = comparison.weHaveTheyDont || [];
+        const disadvantages = comparison.theyHaveWeDont || [];
+        const advantagesText = advantages.map(f => f.name).join(', ');
+        const disadvantagesText = disadvantages.map(f => f.name).join(', ');
 
         // Screenshot
         const screenshotUrl = c.screenshot || null;
@@ -1365,8 +1362,8 @@
             <td>${fieldOrDash(fuelType)}</td>
             <td>${fieldOrDash(colour)}</td>
             <td>${fieldOrDash(location)}</td>
-            <td class="cell-features">${fieldOrDash(advantagesText)}</td>
-            <td class="cell-features">${fieldOrDash(disadvantagesText)}</td>
+            <td class="cell-features" style="${advantages.length ? 'background:#e6f4ea;' : ''}">${fieldOrDash(advantagesText)}</td>
+            <td class="cell-features" style="${disadvantages.length ? 'background:#fce8e6;' : ''}">${fieldOrDash(disadvantagesText)}</td>
             <td class="cell-notes"><em>AI insights paused</em></td>
             <td><a href="${c.link}" target="_blank">View →</a></td>
             <td class="cell-screenshot">${screenshotCell}</td>

@@ -13,6 +13,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import * as db from './database.js';
 import * as competitor from './competitor-service/index.js';
 import * as budget from './budget-service.js';
+import { normalizeFeatures, compareFeatures } from './feature-service.js';
 
 const client = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY,
@@ -236,6 +237,23 @@ async function generateInsights(stockId, options = {}) {
   }
   
   // ============================================
+  // STEP 6.5: Normalize features for comparison
+  // ============================================
+  console.log('\n🏷️  Step 6.5: Normalizing features...');
+
+  const ourOptionsRaw = (vehicle.options || vehicle.features || '')
+    .split(',').map(s => s.trim()).filter(Boolean);
+  const ourNormalized = await normalizeFeatures(ourOptionsRaw);
+
+  for (const comp of detailedCompetitors) {
+    const theirRaw = comp.details?.features || [];
+    comp.normalizedFeatures = await normalizeFeatures(theirRaw);
+    comp.featureComparison = compareFeatures(ourNormalized, comp.normalizedFeatures);
+  }
+
+  console.log(`   Our features: ${ourNormalized.length} canonical terms`);
+
+  // ============================================
   // AI INSIGHTS - SKIPPED FOR NOW
   // Focus on getting the raw data right first
   // ============================================
@@ -285,6 +303,7 @@ async function generateInsights(stockId, options = {}) {
       serviceHistory: vehicle.service_history,
       options: vehicle.options || '',
       features: vehicle.features || '',
+      normalizedFeatures: ourNormalized,
       images: vehicle.images ? JSON.parse(vehicle.images) : []
     },
     insights: [], // AI insights skipped for now
@@ -295,16 +314,20 @@ async function generateInsights(stockId, options = {}) {
       price: c.price,
       mileage: c.mileage,
       year: c.year,
-      colour: c.colour,       // from search results
-      location: c.location,   // from search results (town name)
-      dealer: c.dealer,       // NOT available in search results, only detail scrape
-      distance: c.distance,   // from search results
+      colour: c.colour,           // from search results
+      fuelType: c.fuelType,       // from search results
+      transmission: c.transmission, // from search results
+      location: c.location,       // from search results (town name)
+      dealer: c.dealer,           // NOT available in search results, only detail scrape
+      distance: c.distance,       // from search results
       source: c.source,
       sources: c.sources,
       link: c.link,
       screenshot: c.screenshot,
       dealRating: c.dealRating,
-      details: c.details       // full detail scrape data
+      details: c.details,       // full detail scrape data
+      normalizedFeatures: c.normalizedFeatures || [],
+      featureComparison: c.featureComparison || null
     })),
     screenshots,
     searchUrls: {

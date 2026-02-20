@@ -433,6 +433,29 @@ function initSchema() {
     )
   `);
 
+  // Feature normalization tables
+  db.run(`
+    CREATE TABLE IF NOT EXISTS feature_terms (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      canonical_name TEXT NOT NULL UNIQUE,
+      category TEXT,
+      created_at TEXT NOT NULL
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS feature_synonyms (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      lookup_key TEXT NOT NULL UNIQUE,
+      raw_term TEXT NOT NULL,
+      canonical_name TEXT NOT NULL,
+      source TEXT DEFAULT 'manual',
+      confidence REAL DEFAULT 1.0,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (canonical_name) REFERENCES feature_terms(canonical_name)
+    )
+  `);
+
   // Create indexes for commonly queried fields
   const indexes = [
     'CREATE INDEX IF NOT EXISTS idx_vehicles_dealership ON vehicles(dealership_id)',
@@ -455,6 +478,9 @@ function initSchema() {
     'CREATE INDEX IF NOT EXISTS idx_insights_dealership ON insights(dealership_id)',
     'CREATE INDEX IF NOT EXISTS idx_insights_status ON insights(status)',
     'CREATE INDEX IF NOT EXISTS idx_insights_created ON insights(created_at)',
+    // Feature normalization indexes
+    'CREATE INDEX IF NOT EXISTS idx_feature_synonyms_lookup ON feature_synonyms(lookup_key)',
+    'CREATE INDEX IF NOT EXISTS idx_feature_terms_canonical ON feature_terms(canonical_name)',
   ];
 
   for (const idx of indexes) {
@@ -466,6 +492,7 @@ function initSchema() {
   }
 
   saveDatabase();
+  seedFeatureTerms();
   console.log('✅ Database schema initialized');
 }
 
@@ -1373,6 +1400,198 @@ function getInsightStats() {
   return stats;
 }
 
+// ============================================
+// FEATURE NORMALIZATION FUNCTIONS
+// ============================================
+
+/**
+ * Seed feature_terms and feature_synonyms with common automotive terms.
+ * Idempotent - only inserts terms that don't already exist.
+ */
+function seedFeatureTerms() {
+  const now = new Date().toISOString();
+
+  // { canonical_name, category, synonyms[] }
+  const seeds = [
+    // Technology
+    { name: 'Satellite Navigation', cat: 'Technology', syns: ['Sat Nav', 'SatNav', 'Navigation', 'Navigation System', 'Nav', 'Built-In Nav', 'Integrated Navigation'] },
+    { name: 'Apple CarPlay', cat: 'Technology', syns: ['CarPlay', 'Wireless CarPlay', 'Wireless Apple CarPlay'] },
+    { name: 'Android Auto', cat: 'Technology', syns: ['Wireless Android Auto'] },
+    { name: 'Bluetooth', cat: 'Technology', syns: ['Bluetooth Connectivity', 'Bluetooth Handsfree', 'Bluetooth Audio', 'Bluetooth Phone'] },
+    { name: 'DAB Radio', cat: 'Technology', syns: ['DAB', 'Digital Radio', 'DAB Digital Radio'] },
+    { name: 'Touchscreen', cat: 'Technology', syns: ['Touchscreen Display', 'Infotainment Screen', 'Media Display'] },
+    { name: 'Digital Cockpit', cat: 'Technology', syns: ['Virtual Cockpit', 'Digital Instrument Cluster', 'Digital Dashboard', 'Digital Instruments'] },
+    { name: 'Head-Up Display', cat: 'Technology', syns: ['HUD', 'Head Up Display'] },
+    { name: 'Wireless Charging', cat: 'Technology', syns: ['Wireless Phone Charging', 'Qi Charging', 'Inductive Charging'] },
+    { name: 'USB Ports', cat: 'Technology', syns: ['USB', 'USB-C', 'USB Connectivity'] },
+    { name: 'Premium Sound System', cat: 'Technology', syns: ['Bose Sound System', 'Harman Kardon', 'Bang & Olufsen', 'B&O Sound System', 'Meridian Sound System', 'JBL Sound System', 'Bowers & Wilkins', 'Mark Levinson'] },
+
+    // Comfort
+    { name: 'Air Conditioning', cat: 'Comfort', syns: ['A/C', 'AC', 'Aircon', 'Air Con', 'Manual Air Conditioning'] },
+    { name: 'Climate Control', cat: 'Comfort', syns: ['Climate', 'Auto Climate', 'Dual Zone Climate Control', 'Dual Zone Climate', 'Tri-Zone Climate Control'] },
+    { name: 'Heated Seats', cat: 'Comfort', syns: ['Heated Front Seats', 'Seat Heating', 'Heated Front & Rear Seats'] },
+    { name: 'Cooled Seats', cat: 'Comfort', syns: ['Ventilated Seats', 'Air Conditioned Seats'] },
+    { name: 'Electric Seats', cat: 'Comfort', syns: ['Power Seats', 'Electrically Adjustable Seats', 'Electric Front Seats', 'Power Adjustable Seats'] },
+    { name: 'Leather Seats', cat: 'Comfort', syns: ['Leather Upholstery', 'Leather Interior', 'Full Leather', 'Leather Trim', 'Part Leather'] },
+    { name: 'Heated Steering Wheel', cat: 'Comfort', syns: ['Heated Wheel'] },
+    { name: 'Lumbar Support', cat: 'Comfort', syns: ['Adjustable Lumbar', 'Electric Lumbar Support'] },
+    { name: 'Memory Seats', cat: 'Comfort', syns: ['Seat Memory', 'Driver Memory Seat'] },
+    { name: 'Panoramic Roof', cat: 'Comfort', syns: ['Panoramic Sunroof', 'Glass Roof', 'Sunroof', 'Opening Panoramic Roof'] },
+
+    // Safety
+    { name: 'Parking Sensors', cat: 'Safety', syns: ['Park Sensors', 'PDC', 'Front Parking Sensors', 'Rear Parking Sensors', 'Front & Rear Parking Sensors'] },
+    { name: 'Rear Camera', cat: 'Safety', syns: ['Reverse Camera', 'Rearview Camera', 'Backup Camera', 'Reversing Camera', 'Rear View Camera'] },
+    { name: '360 Camera', cat: 'Safety', syns: ['Surround View Camera', 'Around View Monitor', 'Bird Eye View Camera', 'Surround Camera'] },
+    { name: 'Blind Spot Monitoring', cat: 'Safety', syns: ['Blind Spot Detection', 'BSM', 'Blind Spot Assist', 'Blind Spot Warning'] },
+    { name: 'Lane Assist', cat: 'Safety', syns: ['Lane Keep Assist', 'Lane Departure Warning', 'Lane Keeping Aid', 'Lane Support'] },
+    { name: 'Autonomous Emergency Braking', cat: 'Safety', syns: ['AEB', 'Emergency Braking', 'Auto Emergency Braking', 'City Emergency Braking', 'Forward Collision Warning'] },
+    { name: 'ISOFIX', cat: 'Safety', syns: ['Isofix Points', 'Isofix Child Seat Mounting'] },
+    { name: 'Tyre Pressure Monitoring', cat: 'Safety', syns: ['TPMS', 'Tyre Pressure Monitor', 'Tyre Pressure Sensors'] },
+
+    // Exterior
+    { name: 'Alloy Wheels', cat: 'Exterior', syns: ['Alloys', '16 Inch Alloys', '17 Inch Alloys', '18 Inch Alloys', '19 Inch Alloys', '20 Inch Alloys', '21 Inch Alloys', 'Diamond Cut Alloys'] },
+    { name: 'LED Headlights', cat: 'Exterior', syns: ['LED Lights', 'Full LED', 'LED DRL', 'LED Daytime Running Lights', 'Matrix LED Headlights', 'Adaptive LED Headlights'] },
+    { name: 'Front Fog Lights', cat: 'Exterior', syns: ['Fog Lights', 'Fog Lamps', 'LED Fog Lights'] },
+    { name: 'Roof Rails', cat: 'Exterior', syns: ['Roof Bars', 'Roof Rack'] },
+    { name: 'Privacy Glass', cat: 'Exterior', syns: ['Tinted Windows', 'Tinted Rear Windows', 'Dark Tinted Glass'] },
+    { name: 'Metallic Paint', cat: 'Exterior', syns: ['Metallic', 'Pearlescent Paint'] },
+    { name: 'Electric Folding Mirrors', cat: 'Exterior', syns: ['Power Folding Mirrors', 'Heated Mirrors', 'Electric Mirrors', 'Auto Folding Mirrors'] },
+
+    // Performance
+    { name: 'Cruise Control', cat: 'Performance', syns: ['Speed Limiter'] },
+    { name: 'Adaptive Cruise Control', cat: 'Performance', syns: ['ACC', 'Radar Cruise', 'Radar Cruise Control', 'Active Cruise Control'] },
+    { name: 'Sport Mode', cat: 'Performance', syns: ['Drive Mode Select', 'Driving Modes', 'Dynamic Mode', 'Drive Modes'] },
+    { name: 'Paddle Shifters', cat: 'Performance', syns: ['Paddle Shift', 'Gear Paddles', 'Steering Wheel Paddles'] },
+    { name: 'Start/Stop', cat: 'Performance', syns: ['Stop Start', 'Auto Start Stop', 'Start Stop System'] },
+
+    // Convenience
+    { name: 'Keyless Entry', cat: 'Convenience', syns: ['Keyless Go', 'Keyless Start', 'Keyless Entry & Start', 'Smart Entry', 'Hands Free Tailgate'] },
+    { name: 'Electric Tailgate', cat: 'Convenience', syns: ['Power Tailgate', 'Powered Tailgate', 'Automatic Tailgate'] },
+    { name: 'Rain Sensing Wipers', cat: 'Convenience', syns: ['Auto Wipers', 'Automatic Wipers', 'Rain Sensor'] },
+    { name: 'Auto Lights', cat: 'Convenience', syns: ['Automatic Headlights', 'Automatic Lights', 'Auto Headlights'] },
+    { name: 'Auto Dimming Mirror', cat: 'Convenience', syns: ['Dimming Rear View Mirror', 'Electrochromatic Mirror'] },
+    { name: 'Multi-Function Steering Wheel', cat: 'Convenience', syns: ['Multifunction Steering Wheel', 'Steering Wheel Controls'] },
+
+    // Interior
+    { name: 'Ambient Lighting', cat: 'Interior', syns: ['Interior Ambient Lighting', 'Mood Lighting', 'Interior Lighting'] },
+    { name: 'Heated Windscreen', cat: 'Interior', syns: ['Heated Front Windscreen', 'Quickclear Windscreen'] },
+    { name: 'Dual Zone Air Con', cat: 'Interior', syns: [] },
+
+    // EV/Charging
+    { name: 'Rapid Charging', cat: 'EV/Charging', syns: ['CCS Charging', 'DC Fast Charging', 'Fast Charging'] },
+    { name: 'Regenerative Braking', cat: 'EV/Charging', syns: ['Regen Braking', 'Energy Recovery'] },
+    { name: 'Heat Pump', cat: 'EV/Charging', syns: ['Heat Pump System'] },
+  ];
+
+  for (const seed of seeds) {
+    // Insert canonical term (skip if exists)
+    try {
+      db.run(
+        'INSERT OR IGNORE INTO feature_terms (canonical_name, category, created_at) VALUES (?, ?, ?)',
+        [seed.name, seed.cat, now]
+      );
+    } catch (e) { /* already exists */ }
+
+    // Insert self-synonym (canonical → canonical)
+    const selfKey = seed.name.toLowerCase();
+    try {
+      db.run(
+        'INSERT OR IGNORE INTO feature_synonyms (lookup_key, raw_term, canonical_name, source, confidence, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [selfKey, seed.name, seed.name, 'manual', 1.0, now]
+      );
+    } catch (e) { /* already exists */ }
+
+    // Insert each synonym
+    for (const syn of seed.syns) {
+      const lookupKey = syn.toLowerCase();
+      try {
+        db.run(
+          'INSERT OR IGNORE INTO feature_synonyms (lookup_key, raw_term, canonical_name, source, confidence, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+          [lookupKey, syn, seed.name, 'manual', 1.0, now]
+        );
+      } catch (e) { /* already exists */ }
+    }
+  }
+
+  saveDatabase();
+  console.log('✅ Feature seed data loaded');
+}
+
+/**
+ * Look up a single synonym by lowercase key
+ */
+function lookupFeatureSynonym(lookupKey) {
+  const results = db.exec(
+    'SELECT canonical_name FROM feature_synonyms WHERE lookup_key = ?',
+    [lookupKey]
+  );
+  if (!results.length || !results[0].values.length) return null;
+  return results[0].values[0][0];
+}
+
+/**
+ * Batch lookup synonyms. Returns Map<lookupKey, canonicalName>
+ */
+function lookupFeatureSynonyms(lookupKeys) {
+  const found = new Map();
+  if (!lookupKeys.length) return found;
+
+  // sql.js doesn't support array binding, so batch in chunks
+  const CHUNK = 50;
+  for (let i = 0; i < lookupKeys.length; i += CHUNK) {
+    const chunk = lookupKeys.slice(i, i + CHUNK);
+    const placeholders = chunk.map(() => '?').join(',');
+    const results = db.exec(
+      `SELECT lookup_key, canonical_name FROM feature_synonyms WHERE lookup_key IN (${placeholders})`,
+      chunk
+    );
+    if (results.length && results[0].values) {
+      for (const row of results[0].values) {
+        found.set(row[0], row[1]);
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * Insert a canonical feature term (idempotent)
+ */
+function saveFeatureTerm(canonicalName, category) {
+  const now = new Date().toISOString();
+  db.run(
+    'INSERT OR IGNORE INTO feature_terms (canonical_name, category, created_at) VALUES (?, ?, ?)',
+    [canonicalName, category || null, now]
+  );
+  saveDatabase();
+}
+
+/**
+ * Insert a feature synonym mapping
+ */
+function saveFeatureSynonym(rawTerm, canonicalName, source = 'ai', confidence = 1.0) {
+  const now = new Date().toISOString();
+  const lookupKey = rawTerm.toLowerCase().trim();
+  try {
+    db.run(
+      'INSERT OR IGNORE INTO feature_synonyms (lookup_key, raw_term, canonical_name, source, confidence, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [lookupKey, rawTerm, canonicalName, source, confidence, now]
+    );
+    saveDatabase();
+  } catch (e) {
+    // Duplicate key - ignore
+  }
+}
+
+/**
+ * Get all canonical feature terms grouped by category (for AI prompt context)
+ */
+function getAllFeatureTerms() {
+  const results = db.exec('SELECT canonical_name, category FROM feature_terms ORDER BY category, canonical_name');
+  if (!results.length) return [];
+  return results[0].values.map(row => ({ canonical_name: row[0], category: row[1] }));
+}
+
 export {
   initDatabase,
   saveDatabase,
@@ -1396,4 +1615,11 @@ export {
   getInsight,
   hasPendingInsight,
   getInsightStats,
+  // Feature normalization functions
+  seedFeatureTerms,
+  lookupFeatureSynonym,
+  lookupFeatureSynonyms,
+  saveFeatureTerm,
+  saveFeatureSynonym,
+  getAllFeatureTerms,
 };
