@@ -360,71 +360,37 @@
     
     /* Comparison Table */
     .comparison-section {
-      margin-top: 24px;
-      border: 1px solid #e0e0e0;
-      border-radius: 8px;
+      background: white;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+      margin-bottom: 24px;
       overflow: hidden;
     }
-    
-    .comparison-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 12px 16px;
-      background: #f8f9fa;
-      cursor: pointer;
-      user-select: none;
-    }
-    
-    .comparison-header:hover {
-      background: #f0f0f0;
-    }
-    
-    .comparison-header h3 {
+
+    .comparison-section h3 {
+      padding: 16px 20px 12px;
       margin: 0;
-      font-size: 14px;
+      font-size: 15px;
       color: #1a1a2e;
     }
-    
-    .toggle-icon {
-      font-size: 12px;
-      color: #666;
-      transition: transform 0.2s;
-    }
-    
-    .toggle-icon.collapsed {
-      transform: rotate(-90deg);
-    }
-    
-    .comparison-content {
-      max-height: 500px;
-      overflow: hidden;
-      transition: max-height 0.3s ease;
-    }
-    
-    .comparison-content.collapsed {
-      max-height: 0;
-    }
-    
+
     .comparison-table-wrapper {
       overflow-x: auto;
-      padding: 16px;
     }
-    
+
     .comparison-table {
       width: 100%;
       border-collapse: collapse;
       font-size: 13px;
     }
-    
+
     .comparison-table th,
     .comparison-table td {
       padding: 10px 12px;
       text-align: left;
       border-bottom: 1px solid #eee;
-      white-space: nowrap;
     }
-    
+
     .comparison-table th {
       background: #f8f9fa;
       font-weight: 600;
@@ -434,37 +400,79 @@
       letter-spacing: 0.5px;
       position: sticky;
       top: 0;
+      white-space: nowrap;
     }
-    
+
     .comparison-table tr:hover {
       background: #f8f9fa;
     }
-    
+
     .comparison-table .our-vehicle {
       background: #e8f4e8;
       font-weight: 600;
     }
-    
+
     .comparison-table .our-vehicle:hover {
       background: #dceadc;
     }
-    
-    .comparison-table .advantage {
-      color: #28a745;
-      font-weight: 600;
-    }
-    
-    .comparison-table .disadvantage {
-      color: #dc3545;
-    }
-    
+
     .comparison-table a {
       color: #4a90a4;
       text-decoration: none;
     }
-    
+
     .comparison-table a:hover {
       text-decoration: underline;
+    }
+
+    .comparison-table .cell-vehicle {
+      min-width: 200px;
+      white-space: normal;
+    }
+
+    .comparison-table .cell-dealer {
+      min-width: 120px;
+      white-space: normal;
+      font-size: 12px;
+    }
+
+    .comparison-table .cell-features {
+      min-width: 180px;
+      max-width: 280px;
+      white-space: normal;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+
+    .comparison-table .cell-notes {
+      min-width: 120px;
+      max-width: 200px;
+      white-space: normal;
+      font-size: 12px;
+      color: #888;
+      font-style: italic;
+    }
+
+    .comparison-table .cell-screenshot {
+      width: 60px;
+    }
+
+    .comparison-table .cell-screenshot img {
+      width: 50px;
+      height: 38px;
+      object-fit: cover;
+      object-position: top;
+      border-radius: 4px;
+      cursor: pointer;
+      border: 1px solid #ddd;
+    }
+
+    .comparison-table .cell-screenshot img:hover {
+      opacity: 0.7;
+    }
+
+    .field-missing {
+      color: #ccc;
     }
     
     /* Sidebar */
@@ -818,6 +826,12 @@
       <div class="progress-log" id="progressLog"></div>
     </div>
     
+    <!-- Search Debug Section (shown on failure) -->
+    <div class="results-section" id="debugSection" style="display:none;">
+      <h3 style="margin:0 0 12px;color:#e74c3c;">Search Debug Info</h3>
+      <div id="debugContent"></div>
+    </div>
+
     <!-- Results Section -->
     <div class="results-section" id="resultsSection">
       <!-- Vehicle Header -->
@@ -841,35 +855,25 @@
         </div>
       </div>
       
+      <!-- Comparison Table (full width) -->
+      <div class="comparison-section" id="comparisonSection" style="display: none;">
+        <h3>📊 Comparison Data</h3>
+        <div class="comparison-table-wrapper">
+          <table class="comparison-table" id="comparisonTable">
+            <thead></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
       <!-- Two Column Content -->
       <div class="content-grid">
-        <!-- Left: Insights -->
-        <div class="insights-panel">
+        <!-- Left: Insights (AI - coming later) -->
+        <div class="insights-panel" id="insightsPanel" style="display: none;">
           <h3>💡 Insights</h3>
-          <div id="insightsContainer">
-            <div class="empty-state">
-              <div class="icon">🔍</div>
-              <p>Select a vehicle and generate insights</p>
-            </div>
-          </div>
-          
-          <!-- Expandable Comparison Table -->
-          <div class="comparison-section" id="comparisonSection" style="display: none;">
-            <div class="comparison-header" onclick="toggleComparison()">
-              <h3>📊 Full Comparison Table</h3>
-              <span class="toggle-icon" id="comparisonToggle">▼</span>
-            </div>
-            <div class="comparison-content" id="comparisonContent">
-              <div class="comparison-table-wrapper">
-                <table class="comparison-table" id="comparisonTable">
-                  <thead></thead>
-                  <tbody></tbody>
-                </table>
-              </div>
-            </div>
-          </div>
+          <div id="insightsContainer"></div>
         </div>
-        
+
         <!-- Right: Sidebar -->
         <div class="sidebar">
           <!-- Market Overview -->
@@ -1035,7 +1039,9 @@
       btn.textContent = 'Generating...';
       progressLog.innerHTML = '';
       progressSection.classList.add('show');
-      
+      resultsSection.classList.remove('show');
+      document.getElementById('debugSection').style.display = 'none';
+
       addLog('Starting insight generation...');
       addLog(`Vehicle: ${selectedVehicle.manufacturer} ${selectedVehicle.model}`);
       
@@ -1056,6 +1062,9 @@
           loadStats();
         } else {
           addLog(`❌ Error: ${data.error}`);
+          if (data.debug) {
+            displaySearchDebug(data.debug);
+          }
         }
       } catch (error) {
         addLog(`❌ Error: ${error.message}`);
@@ -1073,32 +1082,108 @@
       log.appendChild(line);
       log.scrollTop = log.scrollHeight;
     }
+
+    function displaySearchDebug(debug) {
+      const section = document.getElementById('debugSection');
+      const content = document.getElementById('debugContent');
+      section.style.display = 'block';
+
+      const v = debug.vehicle || {};
+      const sp = debug.searchParams || {};
+      const sources = debug.sources || {};
+
+      let html = `
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+          <div style="background:#1a1a2e;border-radius:8px;padding:16px;">
+            <h4 style="margin:0 0 8px;color:#8be9fd;">Our Vehicle</h4>
+            <table style="width:100%;font-size:13px;color:#ccc;">
+              <tr><td style="padding:3px 8px 3px 0;color:#888;">Make/Model</td><td>${v.manufacturer || '?'} ${v.model || '?'} ${v.derivative || ''}</td></tr>
+              <tr><td style="padding:3px 8px 3px 0;color:#888;">Price</td><td>${v.price ? '£' + v.price.toLocaleString() : 'No price'}</td></tr>
+              <tr><td style="padding:3px 8px 3px 0;color:#888;">Mileage</td><td>${v.mileage ? v.mileage.toLocaleString() + ' miles' : 'No mileage'}</td></tr>
+              <tr><td style="padding:3px 8px 3px 0;color:#888;">Year</td><td>${v.year || 'No year'}</td></tr>
+              <tr><td style="padding:3px 8px 3px 0;color:#888;">Fuel</td><td>${v.fuelType || '?'}</td></tr>
+              <tr><td style="padding:3px 8px 3px 0;color:#888;">Colour</td><td>${v.colour || '?'}</td></tr>
+            </table>
+          </div>
+          <div style="background:#1a1a2e;border-radius:8px;padding:16px;">
+            <h4 style="margin:0 0 8px;color:#8be9fd;">Search Parameters Sent</h4>
+            <table style="width:100%;font-size:13px;color:#ccc;">
+              <tr><td style="padding:3px 8px 3px 0;color:#888;">Make</td><td>${sp.make || '?'}</td></tr>
+              <tr><td style="padding:3px 8px 3px 0;color:#888;">Model</td><td>${sp.model || '?'}</td></tr>
+              <tr><td style="padding:3px 8px 3px 0;color:#888;">Price Range</td><td>${sp.minPrice ? '£' + sp.minPrice.toLocaleString() + ' - £' + sp.maxPrice.toLocaleString() : 'None'}</td></tr>
+              <tr><td style="padding:3px 8px 3px 0;color:#888;">Year Range</td><td>${sp.minYear || '?'} - ${sp.maxYear || '?'}</td></tr>
+              <tr><td style="padding:3px 8px 3px 0;color:#888;">Postcode</td><td>${sp.postcode || '?'}</td></tr>
+              <tr><td style="padding:3px 8px 3px 0;color:#888;">Radius</td><td>${sp.radius || '?'} miles</td></tr>
+            </table>
+          </div>
+        </div>`;
+
+      // Source results
+      html += '<div style="margin-top:16px;">';
+      for (const [name, src] of Object.entries(sources)) {
+        const label = name.charAt(0).toUpperCase() + name.slice(1);
+        const statusColor = !src.searched ? '#888' : src.success ? '#2ecc71' : '#e74c3c';
+        const statusText = !src.searched ? 'Not searched' : src.success ? 'OK' : 'Failed';
+
+        html += `
+          <div style="background:#1a1a2e;border-radius:8px;padding:16px;margin-bottom:8px;">
+            <h4 style="margin:0 0 8px;">
+              <span style="color:${statusColor};">&#9679;</span> ${label}
+              <span style="font-size:12px;color:${statusColor};margin-left:8px;">${statusText}</span>
+            </h4>`;
+
+        if (src.note) {
+          html += `<p style="color:#888;font-size:13px;margin:0;">${src.note}</p>`;
+        }
+
+        if (src.searched) {
+          html += `<table style="width:100%;font-size:13px;color:#ccc;">
+            <tr><td style="padding:3px 8px 3px 0;color:#888;">Vehicles Found</td><td>${src.totalFound || 0} total, ${src.vehiclesReturned || 0} returned</td></tr>
+            ${src.error ? `<tr><td style="padding:3px 8px 3px 0;color:#888;">Error</td><td style="color:#e74c3c;">${src.error}</td></tr>` : ''}
+            ${src.searchUrl ? `<tr><td style="padding:3px 8px 3px 0;color:#888;">Search URL</td><td><a href="${src.searchUrl}" target="_blank" style="color:#3498db;word-break:break-all;">${src.searchUrl}</a></td></tr>` : ''}
+          </table>`;
+
+          if (src.screenshot) {
+            html += `<div style="margin-top:8px;">
+              <img src="${src.screenshot}" style="max-width:100%;border-radius:4px;border:1px solid #333;cursor:pointer;"
+                   onclick="window.open('${src.screenshot}','_blank')" title="Click to open full size" />
+            </div>`;
+          }
+        }
+
+        html += '</div>';
+      }
+      html += '</div>';
+
+      content.innerHTML = html;
+    }
     
     function displayResults(data) {
       // Vehicle header
       const v = data.vehicle;
-      document.getElementById('vehicleTitle').textContent = 
+      document.getElementById('vehicleTitle').textContent =
         `${v.manufacturer || ''} ${v.model || ''} ${v.derivative || ''}`.trim();
       document.getElementById('vehiclePrice').textContent = `£${(v.price || 0).toLocaleString()}`;
       document.getElementById('vehicleMileage').textContent = `${(v.mileage || 0).toLocaleString()} miles`;
       document.getElementById('vehicleYear').textContent = v.year || '-';
       document.getElementById('vehicleDays').textContent = `${v.daysInStock || 0} days in stock`;
       document.getElementById('vehicleStockId').textContent = `Stock #${v.stockId}`;
-      
+
       // Vehicle image
       const vehicleImg = document.getElementById('vehicleImage');
       if (v.images && v.images.length > 0) {
         vehicleImg.src = v.images[0];
+        vehicleImg.style.display = '';
       } else {
         vehicleImg.style.display = 'none';
       }
-      
-      // Market position
+
+      // Market position - calculated from the actual competitor data, not AI
       const mo = data.marketOverview;
       const positionEl = document.getElementById('marketPosition');
       const positionValue = document.getElementById('positionValue');
       const positionLabel = document.getElementById('positionLabel');
-      
+
       positionEl.className = 'market-position';
       if (mo.priceDiffPercent < -3) {
         positionValue.textContent = `${Math.abs(mo.priceDiffPercent)}% below`;
@@ -1111,64 +1196,21 @@
         positionEl.classList.add('at');
       }
       positionLabel.textContent = `Avg: £${(mo.avgPrice || 0).toLocaleString()}`;
-      
+
       // Market stats
       document.getElementById('marketMin').textContent = `£${(mo.minPrice || 0).toLocaleString()}`;
       document.getElementById('marketMax').textContent = `£${(mo.maxPrice || 0).toLocaleString()}`;
       document.getElementById('marketAvg').textContent = `£${(mo.avgPrice || 0).toLocaleString()}`;
       document.getElementById('marketCount').textContent = mo.totalCompetitors || 0;
-      
-      // Insights
-      const insightsContainer = document.getElementById('insightsContainer');
-      if (data.insights && data.insights.length > 0) {
-        insightsContainer.innerHTML = data.insights.map((insight, idx) => {
-          const priorityLabels = { 1: 'URGENT', 2: 'IMPORTANT', 3: 'SUGGESTED' };
-          
-          // Build related competitor links with proper labels
-          let relatedHtml = '';
-          if (insight.relatedCompetitors && insight.relatedCompetitors.length > 0 && data.competitors) {
-            const links = insight.relatedCompetitors
-              .map(i => {
-                const c = data.competitors[i - 1];
-                if (!c || !c.link) return null;
-                // Create a short label: "2018 Mondeo £12,799"
-                const year = c.year || '';
-                const model = c.title ? c.title.split(' ').slice(1, 3).join(' ') : 'Vehicle';
-                const price = c.price ? `£${c.price.toLocaleString()}` : '';
-                const label = `${year} ${model} ${price}`.trim();
-                return `<a href="${c.link}" target="_blank" class="competitor-ref">${escapeHtml(label)}</a>`;
-              })
-              .filter(Boolean)
-              .join('');
-            if (links) {
-              relatedHtml = `<div class="related-links"><strong>Compare:</strong> ${links}</div>`;
-            }
-          }
-          
-          return `
-            <div class="insight-card priority-${insight.priority}">
-              <span class="priority-badge">${priorityLabels[insight.priority] || 'INFO'}</span>
-              <h4>${escapeHtml(insight.headline)}</h4>
-              <p>${escapeHtml(insight.detail)}</p>
-              ${relatedHtml}
-            </div>
-          `;
-        }).join('');
-      } else {
-        insightsContainer.innerHTML = '<p>No insights generated</p>';
-      }
-      
-      // Build comparison table
+
+      // Build comparison table (the main event)
       buildComparisonTable(data);
-      
-      // Competitors
+
+      // Competitors sidebar
       const competitorsGrid = document.getElementById('competitorsGrid');
       if (data.competitors && data.competitors.length > 0) {
         competitorsGrid.innerHTML = data.competitors.map(c => {
-          const dealClass = getDealRatingClass(c.dealRating);
-          // Get screenshot filename from path
-          const screenshotUrl = c.screenshot ? c.screenshot : null;
-          
+          const screenshotUrl = c.screenshot || null;
           return `
             <div class="competitor-card">
               ${screenshotUrl ? `
@@ -1178,8 +1220,7 @@
               ` : ''}
               <div class="competitor-info">
                 <div class="title">${escapeHtml(c.title || '-')}</div>
-                <div class="meta">£${(c.price || 0).toLocaleString()} • ${(c.mileage || 0).toLocaleString()} mi • ${c.year || '-'}</div>
-                ${c.dealRating ? `<span class="deal-rating ${dealClass}">${escapeHtml(c.dealRating)}</span>` : ''}
+                <div class="meta">£${(c.price || 0).toLocaleString()} | ${(c.mileage || 0).toLocaleString()} mi | ${c.year || '-'}</div>
                 <div class="source">${escapeHtml(c.sources?.join(' + ') || c.source || '')}</div>
                 <a href="${c.link}" target="_blank" class="view-link">View on ${c.source || 'site'} →</a>
               </div>
@@ -1189,7 +1230,7 @@
       } else {
         competitorsGrid.innerHTML = '<p>No competitors</p>';
       }
-      
+
       // Screenshots
       const screenshotsGrid = document.getElementById('screenshotsGrid');
       if (data.screenshots && data.screenshots.length > 0) {
@@ -1204,113 +1245,135 @@
           <div style="grid-column: span 2; text-align: center; padding: 20px;">
             <p style="margin-bottom: 10px; color: #888;">View search results:</p>
             ${data.searchUrls.autotrader ? `<a href="${data.searchUrls.autotrader}" target="_blank" style="display: block; margin: 5px 0; color: #4a90a4;">AutoTrader Search →</a>` : ''}
-            ${data.searchUrls.cargurus ? `<a href="${data.searchUrls.cargurus}" target="_blank" style="display: block; margin: 5px 0; color: #4a90a4;">CarGurus Search →</a>` : ''}
           </div>
         `;
       }
-      
+
       // Costs
       document.getElementById('costScraping').textContent = `£${(data.costs?.scraping_cost || 0).toFixed(2)}`;
       document.getElementById('costAi').textContent = `£${(data.costs?.ai_cost || 0).toFixed(4)}`;
       document.getElementById('costTotal').textContent = `£${(data.costs?.total_cost || 0).toFixed(4)}`;
     }
-    
-    function getDealRatingClass(rating) {
-      if (!rating) return '';
-      const r = rating.toLowerCase();
-      if (r.includes('great')) return 'great';
-      if (r.includes('good')) return 'good';
-      if (r.includes('fair')) return 'fair';
-      if (r.includes('high') || r.includes('over')) return 'high';
-      return '';
-    }
-    
+
     function escapeHtml(text) {
       if (!text) return '';
       const div = document.createElement('div');
       div.textContent = text;
       return div.innerHTML;
     }
-    
-    function toggleComparison() {
-      const content = document.getElementById('comparisonContent');
-      const toggle = document.getElementById('comparisonToggle');
-      content.classList.toggle('collapsed');
-      toggle.classList.toggle('collapsed');
+
+    function fieldOrDash(val) {
+      if (val === null || val === undefined || val === '') return '<span class="field-missing">-</span>';
+      return escapeHtml(String(val));
     }
-    
+
+    // =============================================
+    // Comparison Table - matches Excel layout
+    // Columns: Vehicle | Dealer | Year | Price | Mileage | Fuel Type | Colour | Location |
+    //          Spec Advantages | Spec Disadvantages | Merchandising Notes | Link | Image
+    // =============================================
+
     function buildComparisonTable(data) {
       const section = document.getElementById('comparisonSection');
       const table = document.getElementById('comparisonTable');
-      
+
       if (!data.competitors || data.competitors.length === 0) {
         section.style.display = 'none';
         return;
       }
-      
+
       section.style.display = 'block';
-      
+
       const v = data.vehicle;
       const competitors = data.competitors;
-      
+
       // Build header
       const thead = table.querySelector('thead');
       thead.innerHTML = `
         <tr>
-          <th>Vehicle</th>
+          <th>Vehicle (Make Model Derivative)</th>
+          <th>Dealer</th>
+          <th>Year</th>
           <th>Price</th>
           <th>Mileage</th>
-          <th>Year</th>
-          <th>Owners</th>
-          <th>Service</th>
-          <th>Features</th>
+          <th>Fuel Type</th>
+          <th>Colour</th>
+          <th>Location</th>
+          <th>Spec &amp; Feature Advantages</th>
+          <th>Spec &amp; Feature Disadvantages</th>
+          <th>Merchandising Notes</th>
           <th>Link</th>
+          <th>Image of Page</th>
         </tr>
       `;
-      
-      // Build our vehicle row
+
+      // Our vehicle options (raw dump for now - AI will interpret later)
+      const ourOptionsRaw = v.options || v.features || '';
+      const ourOptions = ourOptionsRaw ? ourOptionsRaw.split(',').map(o => o.trim()).filter(Boolean) : [];
+
+      // Our vehicle row
       const ourRow = `
         <tr class="our-vehicle">
-          <td><strong>YOUR VEHICLE</strong><br>${escapeHtml(v.manufacturer || '')} ${escapeHtml(v.model || '')}</td>
-          <td>£${(v.price || 0).toLocaleString()}</td>
-          <td class="advantage">${(v.mileage || 0).toLocaleString()}</td>
+          <td class="cell-vehicle"><strong>${escapeHtml(v.manufacturer || '')} ${escapeHtml(v.model || '')} ${escapeHtml(v.derivative || '')} (Your Vehicle)</strong></td>
+          <td class="cell-dealer">-</td>
           <td>${v.year || '-'}</td>
-          <td>${v.previousOwners || '-'}</td>
-          <td>${v.serviceHistory || '-'}</td>
-          <td>${v.imageCount || 0} photos</td>
+          <td>£${(v.price || 0).toLocaleString()}</td>
+          <td>${(v.mileage || 0).toLocaleString()}</td>
+          <td>${fieldOrDash(v.fuelType)}</td>
+          <td>${fieldOrDash(v.colour)}</td>
           <td>-</td>
+          <td class="cell-features">-</td>
+          <td class="cell-features">-</td>
+          <td class="cell-notes">-</td>
+          <td>-</td>
+          <td class="cell-screenshot">-</td>
         </tr>
       `;
-      
-      // Build competitor rows
+
+      // Competitor rows
       const competitorRows = competitors.map((c, i) => {
-        const details = c.details || {};
-        
-        // Determine if this is better/worse for mileage
-        const mileageClass = c.mileage > v.mileage ? 'advantage' : (c.mileage < v.mileage ? 'disadvantage' : '');
-        const priceClass = c.price < v.price ? 'disadvantage' : (c.price > v.price ? 'advantage' : '');
-        
-        // Truncate features
-        const features = details.features ? details.features.slice(0, 3).join(', ') : '-';
-        
+        const d = c.details || {};
+
+        // Use detail-scraped fields, fall back to search result fields
+        const dealer = d.dealer || c.dealer || '';
+        const location = d.location || '';
+        const colour = d.colour || c.colour || '';
+        const fuelType = d.fuelType || '';
+
+        // Raw features dump - just show what we collected
+        const theirFeatures = d.features || [];
+        const advantagesText = ourOptions.length > 0
+          ? ourOptions.slice(0, 5).join(', ') + (ourOptions.length > 5 ? ` (+${ourOptions.length - 5} more)` : '')
+          : '';
+        const disadvantagesText = theirFeatures.length > 0
+          ? theirFeatures.slice(0, 5).join(', ') + (theirFeatures.length > 5 ? ` (+${theirFeatures.length - 5} more)` : '')
+          : '';
+
+        // Screenshot
+        const screenshotUrl = c.screenshot || null;
+        const screenshotCell = screenshotUrl
+          ? `<img src="${screenshotUrl}" alt="Page" onclick="openLightbox('${screenshotUrl}')" />`
+          : '<span class="field-missing">-</span>';
+
         return `
           <tr>
-            <td>
-              <strong>#${i + 1}</strong> 
-              ${escapeHtml(c.title || '-').substring(0, 40)}
-              ${c.dealRating ? `<br><small style="color: #28a745;">${escapeHtml(c.dealRating)}</small>` : ''}
-            </td>
-            <td class="${priceClass}">£${(c.price || 0).toLocaleString()}</td>
-            <td class="${mileageClass}">${(c.mileage || 0).toLocaleString()}</td>
+            <td class="cell-vehicle">${escapeHtml(c.title || '-')}</td>
+            <td class="cell-dealer">${fieldOrDash(dealer)}</td>
             <td>${c.year || '-'}</td>
-            <td>${details.owners || '-'}</td>
-            <td>${details.serviceHistory || '-'}</td>
-            <td title="${escapeHtml(details.features?.join(', ') || '')}">${escapeHtml(features)}</td>
+            <td>£${(c.price || 0).toLocaleString()}</td>
+            <td>${(c.mileage || 0).toLocaleString()}</td>
+            <td>${fieldOrDash(fuelType)}</td>
+            <td>${fieldOrDash(colour)}</td>
+            <td>${fieldOrDash(location)}</td>
+            <td class="cell-features">${fieldOrDash(advantagesText)}</td>
+            <td class="cell-features">${fieldOrDash(disadvantagesText)}</td>
+            <td class="cell-notes"><em>AI insights paused</em></td>
             <td><a href="${c.link}" target="_blank">View →</a></td>
+            <td class="cell-screenshot">${screenshotCell}</td>
           </tr>
         `;
       }).join('');
-      
+
       const tbody = table.querySelector('tbody');
       tbody.innerHTML = ourRow + competitorRows;
     }

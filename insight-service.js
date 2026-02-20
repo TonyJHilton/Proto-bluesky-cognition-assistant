@@ -105,10 +105,39 @@ async function generateInsights(stockId, options = {}) {
   console.log(`   Found: ${autotraderVehicles.length} from AutoTrader (CarGurus disabled)`);
   
   if (allCompetitors.length === 0) {
-    return { 
-      success: false, 
-      error: 'No competitors found on AutoTrader',
-      costs
+    return {
+      success: false,
+      error: 'No competitors found on any source',
+      costs,
+      debug: {
+        vehicle: {
+          stockId: vehicle.stock_id,
+          manufacturer: vehicle.manufacturer,
+          model: vehicle.model,
+          derivative: vehicle.derivative,
+          price: vehicle.price,
+          mileage: vehicle.mileage,
+          year: vehicle.year_of_manufacture,
+          fuelType: vehicle.fuel_type,
+          colour: vehicle.colour
+        },
+        searchParams,
+        sources: {
+          autotrader: {
+            searched: true,
+            success: autotraderResult.success,
+            searchUrl: autotraderResult.searchUrl,
+            screenshot: autotraderResult.screenshot,
+            error: autotraderResult.error || null,
+            vehiclesReturned: autotraderResult.vehiclesReturned || 0,
+            totalFound: autotraderResult.totalFound || 0
+          },
+          cargurus: {
+            searched: false,
+            note: 'CarGurus currently disabled'
+          }
+        }
+      }
     };
   }
   
@@ -130,30 +159,18 @@ async function generateInsights(stockId, options = {}) {
   console.log(`   Our position: ${marketOverview.ourPosition}`);
   
   // ============================================
-  // STEP 5: Claude picks best 8 comparisons
+  // STEP 5: Select competitors for detail scrape
   // ============================================
-  console.log('\n🤖 Step 5: Claude selecting best comparisons...');
-  
-  const selectionResult = await claudeSelectCompetitors(vehicle, deduped);
-  costs.ai_cost += selectionResult.cost;
-  
-  const selectedIndices = selectionResult.selected;
-  console.log(`   Selected indices: ${selectedIndices.join(', ')}`);
-  
-  // Get the selected competitors
-  const selectedCompetitors = selectedIndices
-    .map(i => deduped[i - 1]) // Indices are 1-based from Claude
-    .filter(Boolean);
-  
-  console.log(`   ${selectedCompetitors.length} competitors selected for detail scrape`);
-  
-  if (selectedCompetitors.length === 0) {
-    return {
-      success: false,
-      error: 'Claude could not select competitors',
-      costs
-    };
-  }
+  // For now, skip AI selection - just take the first 8
+  // Sort by closest price to ours first
+  const sortedByPrice = [...deduped].sort((a, b) => {
+    const diffA = Math.abs((a.price || 0) - (vehicle.price || 0));
+    const diffB = Math.abs((b.price || 0) - (vehicle.price || 0));
+    return diffA - diffB;
+  });
+  const selectedCompetitors = sortedByPrice.slice(0, 8);
+
+  console.log(`\n📋 Step 5: Selected ${selectedCompetitors.length} closest-priced competitors for detail scrape (AI skipped)`);
   
   // ============================================
   // STEP 6: Scrape detail pages
@@ -183,9 +200,12 @@ async function generateInsights(stockId, options = {}) {
       if (details.success) {
         detailedCompetitors.push({
           ...comp,
+          // Use detail-scraped title if available (includes full derivative)
+          title: details.title || comp.title,
           screenshot: details.screenshot, // Capture the screenshot path
           details: {
             colour: details.colour,
+            fuelType: details.fuelType,
             owners: details.owners,
             serviceHistory: details.serviceHistory,
             warranty: details.warranty,
@@ -193,7 +213,17 @@ async function generateInsights(stockId, options = {}) {
             priceIndicator: details.priceIndicator,
             dealRating: details.dealRating,
             dealer: details.dealer || details.dealerName,
-            location: details.location || details.dealerLocation
+            location: details.location || details.dealerLocation,
+            transmission: details.transmission,
+            bodyType: details.bodyType,
+            doors: details.doors,
+            engineVariant: details.engineVariant,
+            bhp: details.bhp,
+            engineSize: details.engineSize,
+            motExpiry: details.motExpiry,
+            trim: details.trim,
+            interior: details.interior,
+            description: details.description
           }
         });
       } else {
@@ -206,48 +236,16 @@ async function generateInsights(stockId, options = {}) {
   }
   
   // ============================================
-  // STEP 7: Claude generates insights
+  // AI INSIGHTS - SKIPPED FOR NOW
+  // Focus on getting the raw data right first
   // ============================================
-  console.log('\n💡 Step 7: Claude generating insights...');
-  
-  const insightResult = await claudeGenerateInsights(vehicle, detailedCompetitors, marketOverview);
-  costs.ai_cost += insightResult.cost;
-  
-  console.log(`   Generated ${insightResult.insights.length} insights`);
-  
-  // ============================================
-  // STEP 8: Save to database
-  // ============================================
-  console.log('\n💾 Step 8: Saving to database...');
-  
+
   costs.total_cost = costs.scraping_cost + costs.ai_cost;
-  
-  const comparisonData = {
-    searchParams,
-    totalFound: allCompetitors.length,
-    afterDedup: deduped.length,
-    competitors: detailedCompetitors
-  };
-  
-  const insightIds = db.saveInsights(
-    stockId,
-    vehicle.dealership_id,
-    insightResult.insights,
-    costs,
-    marketOverview,
-    comparisonData
-  );
-  
-  console.log(`   Saved ${insightIds.length} insights`);
-  
-  // ============================================
-  // DONE
-  // ============================================
+
   console.log('\n' + '='.repeat(60));
-  console.log('✅ INSIGHT GENERATION COMPLETE');
+  console.log('✅ DATA COLLECTION COMPLETE (AI insights skipped)');
   console.log(`   Scraping cost: £${costs.scraping_cost.toFixed(3)}`);
-  console.log(`   AI cost: £${costs.ai_cost.toFixed(4)}`);
-  console.log(`   Total cost: £${costs.total_cost.toFixed(4)}`);
+  console.log(`   Competitors scraped: ${detailedCompetitors.length}`);
   console.log('='.repeat(60) + '\n');
   
   // Collect screenshots
@@ -272,28 +270,41 @@ async function generateInsights(stockId, options = {}) {
       fuelType: vehicle.fuel_type,
       transmission: vehicle.transmission,
       colour: vehicle.colour,
+      bodyType: vehicle.body_type,
+      engineSize: vehicle.engine_size_litres,
+      bhp: vehicle.bhp,
+      doors: vehicle.doors,
+      seats: vehicle.seats,
+      motExpiry: vehicle.mot_expiry_date,
+      warrantyMonths: vehicle.warranty_months_on_purchase,
       imageCount: vehicle.image_count,
       daysInStock: vehicle.days_in_stock,
       description: vehicle.description,
       attentionGrabber: vehicle.attention_grabber,
+      previousOwners: vehicle.previous_owners,
+      serviceHistory: vehicle.service_history,
+      options: vehicle.options || '',
+      features: vehicle.features || '',
       images: vehicle.images ? JSON.parse(vehicle.images) : []
     },
-    insights: insightResult.insights,
-    insightIds,
+    insights: [], // AI insights skipped for now
+    insightIds: [],
     marketOverview,
     competitors: detailedCompetitors.map(c => ({
       title: c.title,
       price: c.price,
       mileage: c.mileage,
       year: c.year,
+      colour: c.colour,       // from search results
+      location: c.location,   // from search results (town name)
+      dealer: c.dealer,       // NOT available in search results, only detail scrape
+      distance: c.distance,   // from search results
       source: c.source,
       sources: c.sources,
       link: c.link,
-      screenshot: c.screenshot, // Include the screenshot path
+      screenshot: c.screenshot,
       dealRating: c.dealRating,
-      similarityScore: c.similarityScore,
-      similarityReasons: c.similarityReasons,
-      details: c.details
+      details: c.details       // full detail scrape data
     })),
     screenshots,
     searchUrls: {
@@ -316,7 +327,7 @@ function deduplicateCompetitors(competitors) {
       comp.price,
       comp.mileage,
       comp.year,
-      (comp.dealer || comp.dealerName || '').toLowerCase().trim().substring(0, 20)
+      (comp.location || comp.dealer || '').toLowerCase().trim().substring(0, 20)
     ].join('|');
     
     if (!seen.has(key)) {

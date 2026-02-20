@@ -295,9 +295,10 @@ async function searchAutoTrader(params, onProgress = null) {
             }
           }
           
-          // Location/Distance
+          // Location/Distance - from search result cards
+          // Note: dealer name is NOT available in search results, only in detail pages
           const locationMatch = allText.match(/([A-Za-z\s]+)\s*\((\d+)\s*miles?\)/i);
-          const dealer = locationMatch ? locationMatch[1].trim() : '';
+          const location = locationMatch ? locationMatch[1].trim() : '';
           const distance = locationMatch ? `${locationMatch[2]} miles` : '';
           
           // Image
@@ -313,7 +314,7 @@ async function searchAutoTrader(params, onProgress = null) {
               year,
               regPlate,
               colour,
-              dealer,
+              location,
               distance,
               link,
               image
@@ -451,9 +452,26 @@ async function getListingDetails(url, onProgress = null) {
       const data = {};
       const allText = document.body.innerText || '';
       
-      // Title - usually contains make, model, variant
+      // Title - h1 has make+model, derivative is in the next sibling element
       const titleEl = document.querySelector('h1');
-      data.title = titleEl?.textContent?.trim() || '';
+      const makeModel = titleEl?.textContent?.trim() || '';
+      // The derivative/variant text (e.g. "1.0 DIG-T N-Connecta Euro 6 (s/s) 5dr")
+      // is typically in the next sibling or a nearby element after h1
+      let derivative = '';
+      if (titleEl) {
+        let next = titleEl.nextElementSibling;
+        // Walk siblings looking for a short text that looks like a derivative
+        for (let attempts = 0; attempts < 3 && next; attempts++) {
+          const txt = next.textContent?.trim() || '';
+          // Derivative lines typically contain engine size, trim name, or "dr" for doors
+          if (txt.length > 3 && txt.length < 120 && !txt.startsWith('£') && !txt.match(/^\d+\s*miles/)) {
+            derivative = txt;
+            break;
+          }
+          next = next.nextElementSibling;
+        }
+      }
+      data.title = derivative ? `${makeModel} ${derivative}` : makeModel;
       
       // Extract trim/variant from title (e.g., "1.0 T-GDi Premium SE Connect")
       const titleLower = data.title.toLowerCase();
@@ -764,15 +782,74 @@ async function getListingDetails(url, onProgress = null) {
       const mainImage = document.querySelector('img[src*="cdn"], img[src*="atcdn"], [data-testid*="gallery"] img, .gallery img');
       data.image = mainImage?.src || '';
       
-      // Dealer info
-      const dealerEl = document.querySelector('[data-testid*="seller"], [class*="seller-name"], [class*="dealer-name"]');
-      data.dealer = dealerEl?.textContent?.trim() || '';
-      
-      // Location/Distance
-      const locationMatch = allText.match(/(?:located?\s*(?:in|at)?|distance)[:\s]*([A-Za-z\s]+)\s*\((\d+)\s*miles?\)/i);
-      if (locationMatch) {
-        data.location = locationMatch[1].trim();
-        data.distance = locationMatch[2] + ' miles';
+      // Dealer info - extract from "From {Dealer Name}" text or seller rating link
+      data.dealer = '';
+      data.location = '';
+      data.distance = '';
+
+      // Method 1: "From Big Motoring World Cannock" pattern in page text
+      const fromDealerMatch = allText.match(/From\s+(.+?)(?:\n|$)/);
+      if (fromDealerMatch) {
+        data.dealer = fromDealerMatch[1].trim();
+      }
+
+      // Method 2: seller-rating link contains dealer name in URL path
+      if (!data.dealer) {
+        const sellerLink = document.querySelector('[data-testid="seller-rating"]');
+        if (sellerLink) {
+          const href = sellerLink.getAttribute('href') || '';
+          // URL like /dealers/staffordshire/cannock/big-motoring-world-cannock-10038999
+          const dealerSlug = href.match(/\/dealers\/[^/]+\/[^/]+\/([^?#]+)/);
+          if (dealerSlug) {
+            // Convert "big-motoring-world-cannock-10038999" to "Big Motoring World Cannock"
+            data.dealer = dealerSlug[1]
+              .replace(/-\d+$/, '')  // strip trailing ID
+              .replace(/-/g, ' ')
+              .replace(/\b\w/g, c => c.toUpperCase());
+          }
+        }
+      }
+
+      // Method 3: "More seller information" button or seller section
+      if (!data.dealer) {
+        const sellerSection = document.querySelector('[data-testid="meet-the-seller"]');
+        if (sellerSection) {
+          const sectionText = sellerSection.textContent || '';
+          const sellerNameMatch = sectionText.match(/(?:from|by)\s+(.+?)(?:\n|,|$)/i);
+          if (sellerNameMatch) data.dealer = sellerNameMatch[1].trim();
+        }
+      }
+
+      // Location: town name line + "XX miles away" pattern
+      const distanceMatch = allText.match(/(\d+)\s*miles?\s*away/i);
+      if (distanceMatch) {
+        data.distance = distanceMatch[1] + ' miles';
+
+        // The town name is typically on the line just before "XX miles away"
+        const lines = allText.split('\n').map(l => l.trim()).filter(Boolean);
+        for (let i = 0; i < lines.length; i++) {
+          if (lines[i].match(/\d+\s*miles?\s*away/i) && i > 0) {
+            // The line before "miles away" is usually the town
+            const candidate = lines[i - 1].trim();
+            // Sanity check: should be short (town name) and not a heading/price
+            if (candidate.length > 1 && candidate.length < 40 && !candidate.startsWith('£') && !candidate.match(/^\d/)) {
+              data.location = candidate;
+            }
+            break;
+          }
+        }
+      }
+
+      // Fallback location: from the seller rating link URL (contains town)
+      if (!data.location) {
+        const sellerLink = document.querySelector('[data-testid="seller-rating"]');
+        if (sellerLink) {
+          const href = sellerLink.getAttribute('href') || '';
+          const locMatch = href.match(/\/dealers\/[^/]+\/([^/]+)\//);
+          if (locMatch) {
+            data.location = locMatch[1].replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+          }
+        }
       }
       
       // Description (truncated)
