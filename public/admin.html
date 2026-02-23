@@ -935,20 +935,20 @@
             </div>
           </div>
           
-          <!-- Costs -->
+          <!-- Costs (real Claude API costs only) -->
           <div class="sidebar-panel">
-            <h3>Generation Cost</h3>
+            <h3>AI Cost (Claude API)</h3>
             <div class="cost-row">
-              <span>Scraping</span>
-              <span id="costScraping">£0.00</span>
+              <span>Feature Classification</span>
+              <span id="costAi">£0.0000</span>
             </div>
-            <div class="cost-row">
-              <span>AI Analysis</span>
-              <span id="costAi">£0.00</span>
+            <div class="cost-row" id="costInsightRow" style="display:none;">
+              <span>Insight Generation</span>
+              <span id="costInsight">£0.0000</span>
             </div>
             <div class="cost-row">
               <span>Total</span>
-              <span id="costTotal">£0.00</span>
+              <span id="costTotal">£0.0000</span>
             </div>
           </div>
         </div>
@@ -1073,6 +1073,13 @@
         
         if (data.success) {
           addLog('✅ Complete!');
+          // Log real AI costs to browser console
+          const c = data.costs || {};
+          if (c.ai_cost > 0) {
+            console.log(`💰 AI Cost: £${c.ai_cost.toFixed(4)} | Haiku | Feature classification | ${data.competitors?.length || 0} competitors analysed`);
+          } else {
+            console.log(`💰 AI Cost: £0.0000 (all features found in cache)`);
+          }
           displayResults(data);
           resultsSection.classList.add('show');
           loadStats();
@@ -1266,9 +1273,8 @@
       }
 
       // Costs
-      document.getElementById('costScraping').textContent = `£${(data.costs?.scraping_cost || 0).toFixed(2)}`;
       document.getElementById('costAi').textContent = `£${(data.costs?.ai_cost || 0).toFixed(4)}`;
-      document.getElementById('costTotal').textContent = `£${(data.costs?.total_cost || 0).toFixed(4)}`;
+      document.getElementById('costTotal').textContent = `£${(data.costs?.ai_cost || 0).toFixed(4)}`;
     }
 
     function escapeHtml(text) {

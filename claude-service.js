@@ -1727,12 +1727,13 @@ async function chat(userMessage, conversationHistory = []) {
       (debugInfo.totalInputTokens / 1000000) * PRICING.input +
       (debugInfo.totalOutputTokens / 1000000) * PRICING.output
     );
+    console.log(`💰 AI Cost: £${debugInfo.estimatedCost.toFixed(4)} | Sonnet | Chat query (${callNumber} API call${callNumber > 1 ? 's' : ''}) | ${debugInfo.totalInputTokens.toLocaleString()} in / ${debugInfo.totalOutputTokens.toLocaleString()} out tokens`);
 
     // Deduct from demo budget
     const budgetCheck = budget.checkBudget(debugInfo.estimatedCost);
     if (budgetCheck.canAfford) {
       budget.deductBudget(
-        debugInfo.estimatedCost, 
+        debugInfo.estimatedCost,
         `Claude query (${debugInfo.totalInputTokens} in / ${debugInfo.totalOutputTokens} out tokens)`,
         'claude'
       );

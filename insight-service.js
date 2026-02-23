@@ -241,6 +241,9 @@ async function generateInsights(stockId, options = {}) {
   // ============================================
   console.log('\n🏷️  Step 6.5: Normalizing features...');
 
+  // Track AI spend during feature normalization
+  const budgetBefore = budget.checkBudget().spent;
+
   const ourOptionsRaw = (vehicle.options || vehicle.features || '')
     .split(',').map(s => s.trim()).filter(Boolean);
   const ourNormalized = await normalizeFeatures(ourOptionsRaw);
@@ -252,6 +255,10 @@ async function generateInsights(stockId, options = {}) {
     const s = comp.featureComparison.summary;
     console.log(`   vs ${(comp.title || '?').substring(0, 35)}: +${s.weHaveTheyDont.total} ours, -${s.theyHaveWeDont.total} theirs, ${s.shared.total} shared (their raw features: ${theirRaw.length})`);
   }
+
+  // Capture AI cost from feature classification
+  const featureAiCost = budget.checkBudget().spent - budgetBefore;
+  costs.ai_cost += featureAiCost;
 
   console.log(`   Our features: ${ourNormalized.length} canonical terms`);
 
@@ -265,6 +272,8 @@ async function generateInsights(stockId, options = {}) {
   console.log('\n' + '='.repeat(60));
   console.log('✅ DATA COLLECTION COMPLETE (AI insights skipped)');
   console.log(`   Scraping cost: £${costs.scraping_cost.toFixed(3)}`);
+  console.log(`   AI cost: £${costs.ai_cost.toFixed(4)}`);
+  console.log(`   Total cost: £${costs.total_cost.toFixed(4)}`);
   console.log(`   Competitors scraped: ${detailedCompetitors.length}`);
   console.log('='.repeat(60) + '\n');
   
@@ -479,7 +488,8 @@ No explanation, just the JSON array.`;
     (response.usage.input_tokens / 1000000) * PRICING.input +
     (response.usage.output_tokens / 1000000) * PRICING.output
   );
-  
+  console.log(`💰 AI Cost: £${cost.toFixed(4)} | Sonnet | Competitor selection (${competitors.length} candidates) | ${response.usage.input_tokens.toLocaleString()} in / ${response.usage.output_tokens.toLocaleString()} out tokens`);
+
   // Parse response
   const text = response.content[0]?.text || '[]';
   let selected;
@@ -490,12 +500,12 @@ No explanation, just the JSON array.`;
     const matches = text.match(/\d+/g);
     selected = matches ? matches.slice(0, 8).map(Number) : [1, 2, 3, 4, 5, 6, 7, 8];
   }
-  
+
   // Validate - ensure indices are within range
   selected = selected
     .filter(n => n >= 1 && n <= competitors.length)
     .slice(0, 8);
-  
+
   return { selected, cost };
 }
 
@@ -612,7 +622,8 @@ Return ONLY the JSON, no other text.`;
     (response.usage.input_tokens / 1000000) * PRICING.input +
     (response.usage.output_tokens / 1000000) * PRICING.output
   );
-  
+  console.log(`💰 AI Cost: £${cost.toFixed(4)} | Sonnet | Insight generation | ${response.usage.input_tokens.toLocaleString()} in / ${response.usage.output_tokens.toLocaleString()} out tokens`);
+
   // Parse response
   const text = response.content[0]?.text || '{}';
   let result;

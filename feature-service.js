@@ -218,7 +218,8 @@ Return ONLY the JSON array, nothing else.`;
       db.saveFeatureSynonym(r.raw, r.canonical, 'ai', 0.9);
     }
 
-    console.log(`   Feature AI: Classified ${results.length} terms (£${cost.toFixed(4)})`);
+    console.log(`   Feature AI: Classified ${results.length} terms`);
+    console.log(`💰 AI Cost: £${cost.toFixed(4)} | Haiku | Feature classification (${terms.length} terms) | ${response.usage.input_tokens.toLocaleString()} in / ${response.usage.output_tokens.toLocaleString()} out tokens`);
     return results;
 
   } catch (e) {

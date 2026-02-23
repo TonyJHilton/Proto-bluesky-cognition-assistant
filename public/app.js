@@ -252,12 +252,15 @@ function logDebugToConsole(query, debug) {
   sessionStats.totalOutputTokens += debug.totalOutputTokens || 0;
   sessionStats.totalRequests += 1;
   
-  // Skip console output if debug mode is off
+  // Always log AI cost to console
+  console.log(`💰 AI Cost: £${(debug.estimatedCost || 0).toFixed(4)} | Sonnet | Chat query (${debug.apiCalls?.length || 1} API calls) | ${(debug.totalInputTokens || 0).toLocaleString()} in / ${(debug.totalOutputTokens || 0).toLocaleString()} out tokens | Session total: £${sessionStats.totalCost.toFixed(4)}`);
+
+  // Skip verbose debug output if debug mode is off
   if (!CONFIG.DEBUG_MODE) return;
-  
+
   console.group(`🔍 Query: "${query}"`);
   console.log(`⏰ Time: ${new Date(debug.timestamp).toLocaleTimeString()}`);
-  console.log(`💰 Cost: $${(debug.estimatedCost || 0).toFixed(6)}`);
+  console.log(`💰 Cost: £${(debug.estimatedCost || 0).toFixed(4)}`);
   console.log(`📊 Tokens: ${debug.totalInputTokens || 0} in / ${debug.totalOutputTokens || 0} out`);
   
   if (debug.apiCalls && debug.apiCalls.length > 0) {
