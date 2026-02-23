@@ -439,9 +439,17 @@ function initSchema() {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       canonical_name TEXT NOT NULL UNIQUE,
       category TEXT,
+      significance TEXT DEFAULT 'standard',
       created_at TEXT NOT NULL
     )
   `);
+
+  // Migration: add significance column if missing (existing databases)
+  try {
+    db.run(`ALTER TABLE feature_terms ADD COLUMN significance TEXT DEFAULT 'standard'`);
+  } catch (e) {
+    // Column already exists - ignore
+  }
 
   db.run(`
     CREATE TABLE IF NOT EXISTS feature_synonyms (
@@ -1411,86 +1419,99 @@ function getInsightStats() {
 function seedFeatureTerms() {
   const now = new Date().toISOString();
 
-  // { canonical_name, category, synonyms[] }
+  // Significance tiers for selling impact
+  // high = strong selling point / significant gap if missing
+  // standard = expected at this level, worth mentioning
+  // minor = common/baseline, rarely influences buyer decisions
+
+  // { canonical_name, category, significance, synonyms[] }
   const seeds = [
     // Technology
-    { name: 'Satellite Navigation', cat: 'Technology', syns: ['Sat Nav', 'SatNav', 'Navigation', 'Navigation System', 'Nav', 'Built-In Nav', 'Integrated Navigation'] },
-    { name: 'Apple CarPlay', cat: 'Technology', syns: ['CarPlay', 'Wireless CarPlay', 'Wireless Apple CarPlay'] },
-    { name: 'Android Auto', cat: 'Technology', syns: ['Wireless Android Auto'] },
-    { name: 'Bluetooth', cat: 'Technology', syns: ['Bluetooth Connectivity', 'Bluetooth Handsfree', 'Bluetooth Audio', 'Bluetooth Phone'] },
-    { name: 'DAB Radio', cat: 'Technology', syns: ['DAB', 'Digital Radio', 'DAB Digital Radio'] },
-    { name: 'Touchscreen', cat: 'Technology', syns: ['Touchscreen Display', 'Infotainment Screen', 'Media Display'] },
-    { name: 'Digital Cockpit', cat: 'Technology', syns: ['Virtual Cockpit', 'Digital Instrument Cluster', 'Digital Dashboard', 'Digital Instruments'] },
-    { name: 'Head-Up Display', cat: 'Technology', syns: ['HUD', 'Head Up Display'] },
-    { name: 'Wireless Charging', cat: 'Technology', syns: ['Wireless Phone Charging', 'Qi Charging', 'Inductive Charging'] },
-    { name: 'USB Ports', cat: 'Technology', syns: ['USB', 'USB-C', 'USB Connectivity'] },
-    { name: 'Premium Sound System', cat: 'Technology', syns: ['Bose Sound System', 'Harman Kardon', 'Bang & Olufsen', 'B&O Sound System', 'Meridian Sound System', 'JBL Sound System', 'Bowers & Wilkins', 'Mark Levinson'] },
+    { name: 'Satellite Navigation', cat: 'Technology', sig: 'high', syns: ['Sat Nav', 'SatNav', 'Navigation', 'Navigation System', 'Nav', 'Built-In Nav', 'Integrated Navigation'] },
+    { name: 'Apple CarPlay', cat: 'Technology', sig: 'standard', syns: ['CarPlay', 'Wireless CarPlay', 'Wireless Apple CarPlay'] },
+    { name: 'Android Auto', cat: 'Technology', sig: 'standard', syns: ['Wireless Android Auto'] },
+    { name: 'Bluetooth', cat: 'Technology', sig: 'minor', syns: ['Bluetooth Connectivity', 'Bluetooth Handsfree', 'Bluetooth Audio', 'Bluetooth Phone'] },
+    { name: 'DAB Radio', cat: 'Technology', sig: 'minor', syns: ['DAB', 'Digital Radio', 'DAB Digital Radio'] },
+    { name: 'Touchscreen', cat: 'Technology', sig: 'standard', syns: ['Touchscreen Display', 'Infotainment Screen', 'Media Display'] },
+    { name: 'Digital Cockpit', cat: 'Technology', sig: 'high', syns: ['Virtual Cockpit', 'Digital Instrument Cluster', 'Digital Dashboard', 'Digital Instruments'] },
+    { name: 'Head-Up Display', cat: 'Technology', sig: 'high', syns: ['HUD', 'Head Up Display'] },
+    { name: 'Wireless Charging', cat: 'Technology', sig: 'standard', syns: ['Wireless Phone Charging', 'Qi Charging', 'Inductive Charging'] },
+    { name: 'USB Ports', cat: 'Technology', sig: 'minor', syns: ['USB', 'USB-C', 'USB Connectivity'] },
+    { name: 'Premium Sound System', cat: 'Technology', sig: 'high', syns: ['Bose Sound System', 'Harman Kardon', 'Bang & Olufsen', 'B&O Sound System', 'Meridian Sound System', 'JBL Sound System', 'Bowers & Wilkins', 'Mark Levinson'] },
 
     // Comfort
-    { name: 'Air Conditioning', cat: 'Comfort', syns: ['A/C', 'AC', 'Aircon', 'Air Con', 'Manual Air Conditioning'] },
-    { name: 'Climate Control', cat: 'Comfort', syns: ['Climate', 'Auto Climate', 'Dual Zone Climate Control', 'Dual Zone Climate', 'Tri-Zone Climate Control'] },
-    { name: 'Heated Seats', cat: 'Comfort', syns: ['Heated Front Seats', 'Seat Heating', 'Heated Front & Rear Seats'] },
-    { name: 'Cooled Seats', cat: 'Comfort', syns: ['Ventilated Seats', 'Air Conditioned Seats'] },
-    { name: 'Electric Seats', cat: 'Comfort', syns: ['Power Seats', 'Electrically Adjustable Seats', 'Electric Front Seats', 'Power Adjustable Seats'] },
-    { name: 'Leather Seats', cat: 'Comfort', syns: ['Leather Upholstery', 'Leather Interior', 'Full Leather', 'Leather Trim', 'Part Leather'] },
-    { name: 'Heated Steering Wheel', cat: 'Comfort', syns: ['Heated Wheel'] },
-    { name: 'Lumbar Support', cat: 'Comfort', syns: ['Adjustable Lumbar', 'Electric Lumbar Support'] },
-    { name: 'Memory Seats', cat: 'Comfort', syns: ['Seat Memory', 'Driver Memory Seat'] },
-    { name: 'Panoramic Roof', cat: 'Comfort', syns: ['Panoramic Sunroof', 'Glass Roof', 'Sunroof', 'Opening Panoramic Roof'] },
+    { name: 'Air Conditioning', cat: 'Comfort', sig: 'minor', syns: ['A/C', 'AC', 'Aircon', 'Air Con', 'Manual Air Conditioning'] },
+    { name: 'Climate Control', cat: 'Comfort', sig: 'standard', syns: ['Climate', 'Auto Climate', 'Dual Zone Climate Control', 'Dual Zone Climate', 'Tri-Zone Climate Control'] },
+    { name: 'Heated Seats', cat: 'Comfort', sig: 'high', syns: ['Heated Front Seats', 'Seat Heating', 'Heated Front & Rear Seats'] },
+    { name: 'Cooled Seats', cat: 'Comfort', sig: 'high', syns: ['Ventilated Seats', 'Air Conditioned Seats'] },
+    { name: 'Electric Seats', cat: 'Comfort', sig: 'standard', syns: ['Power Seats', 'Electrically Adjustable Seats', 'Electric Front Seats', 'Power Adjustable Seats'] },
+    { name: 'Leather Seats', cat: 'Comfort', sig: 'high', syns: ['Leather Upholstery', 'Leather Interior', 'Full Leather', 'Leather Trim', 'Part Leather'] },
+    { name: 'Heated Steering Wheel', cat: 'Comfort', sig: 'standard', syns: ['Heated Wheel'] },
+    { name: 'Lumbar Support', cat: 'Comfort', sig: 'standard', syns: ['Adjustable Lumbar', 'Electric Lumbar Support'] },
+    { name: 'Memory Seats', cat: 'Comfort', sig: 'standard', syns: ['Seat Memory', 'Driver Memory Seat'] },
+    { name: 'Panoramic Roof', cat: 'Comfort', sig: 'high', syns: ['Panoramic Sunroof', 'Glass Roof', 'Sunroof', 'Opening Panoramic Roof'] },
 
     // Safety
-    { name: 'Parking Sensors', cat: 'Safety', syns: ['Park Sensors', 'PDC', 'Front Parking Sensors', 'Rear Parking Sensors', 'Front & Rear Parking Sensors'] },
-    { name: 'Rear Camera', cat: 'Safety', syns: ['Reverse Camera', 'Rearview Camera', 'Backup Camera', 'Reversing Camera', 'Rear View Camera'] },
-    { name: '360 Camera', cat: 'Safety', syns: ['Surround View Camera', 'Around View Monitor', 'Bird Eye View Camera', 'Surround Camera'] },
-    { name: 'Blind Spot Monitoring', cat: 'Safety', syns: ['Blind Spot Detection', 'BSM', 'Blind Spot Assist', 'Blind Spot Warning'] },
-    { name: 'Lane Assist', cat: 'Safety', syns: ['Lane Keep Assist', 'Lane Departure Warning', 'Lane Keeping Aid', 'Lane Support'] },
-    { name: 'Autonomous Emergency Braking', cat: 'Safety', syns: ['AEB', 'Emergency Braking', 'Auto Emergency Braking', 'City Emergency Braking', 'Forward Collision Warning'] },
-    { name: 'ISOFIX', cat: 'Safety', syns: ['Isofix Points', 'Isofix Child Seat Mounting'] },
-    { name: 'Tyre Pressure Monitoring', cat: 'Safety', syns: ['TPMS', 'Tyre Pressure Monitor', 'Tyre Pressure Sensors'] },
+    { name: 'Parking Sensors', cat: 'Safety', sig: 'standard', syns: ['Park Sensors', 'PDC', 'Front Parking Sensors', 'Rear Parking Sensors', 'Front & Rear Parking Sensors'] },
+    { name: 'Rear Camera', cat: 'Safety', sig: 'standard', syns: ['Reverse Camera', 'Rearview Camera', 'Backup Camera', 'Reversing Camera', 'Rear View Camera'] },
+    { name: '360 Camera', cat: 'Safety', sig: 'high', syns: ['Surround View Camera', 'Around View Monitor', 'Bird Eye View Camera', 'Surround Camera'] },
+    { name: 'Blind Spot Monitoring', cat: 'Safety', sig: 'high', syns: ['Blind Spot Detection', 'BSM', 'Blind Spot Assist', 'Blind Spot Warning'] },
+    { name: 'Lane Assist', cat: 'Safety', sig: 'standard', syns: ['Lane Keep Assist', 'Lane Departure Warning', 'Lane Keeping Aid', 'Lane Support'] },
+    { name: 'Autonomous Emergency Braking', cat: 'Safety', sig: 'standard', syns: ['AEB', 'Emergency Braking', 'Auto Emergency Braking', 'City Emergency Braking', 'Forward Collision Warning'] },
+    { name: 'ISOFIX', cat: 'Safety', sig: 'minor', syns: ['Isofix Points', 'Isofix Child Seat Mounting'] },
+    { name: 'Tyre Pressure Monitoring', cat: 'Safety', sig: 'minor', syns: ['TPMS', 'Tyre Pressure Monitor', 'Tyre Pressure Sensors'] },
 
     // Exterior
-    { name: 'Alloy Wheels', cat: 'Exterior', syns: ['Alloys', '16 Inch Alloys', '17 Inch Alloys', '18 Inch Alloys', '19 Inch Alloys', '20 Inch Alloys', '21 Inch Alloys', 'Diamond Cut Alloys'] },
-    { name: 'LED Headlights', cat: 'Exterior', syns: ['LED Lights', 'Full LED', 'LED DRL', 'LED Daytime Running Lights', 'Matrix LED Headlights', 'Adaptive LED Headlights'] },
-    { name: 'Front Fog Lights', cat: 'Exterior', syns: ['Fog Lights', 'Fog Lamps', 'LED Fog Lights'] },
-    { name: 'Roof Rails', cat: 'Exterior', syns: ['Roof Bars', 'Roof Rack'] },
-    { name: 'Privacy Glass', cat: 'Exterior', syns: ['Tinted Windows', 'Tinted Rear Windows', 'Dark Tinted Glass'] },
-    { name: 'Metallic Paint', cat: 'Exterior', syns: ['Metallic', 'Pearlescent Paint'] },
-    { name: 'Electric Folding Mirrors', cat: 'Exterior', syns: ['Power Folding Mirrors', 'Heated Mirrors', 'Electric Mirrors', 'Auto Folding Mirrors'] },
+    { name: 'Alloy Wheels', cat: 'Exterior', sig: 'standard', syns: ['Alloys', '16 Inch Alloys', '17 Inch Alloys', '18 Inch Alloys', '19 Inch Alloys', '20 Inch Alloys', '21 Inch Alloys', 'Diamond Cut Alloys'] },
+    { name: 'LED Headlights', cat: 'Exterior', sig: 'standard', syns: ['LED Lights', 'Full LED', 'LED DRL', 'LED Daytime Running Lights', 'Matrix LED Headlights', 'Adaptive LED Headlights'] },
+    { name: 'Front Fog Lights', cat: 'Exterior', sig: 'minor', syns: ['Fog Lights', 'Fog Lamps', 'LED Fog Lights'] },
+    { name: 'Roof Rails', cat: 'Exterior', sig: 'minor', syns: ['Roof Bars', 'Roof Rack'] },
+    { name: 'Privacy Glass', cat: 'Exterior', sig: 'standard', syns: ['Tinted Windows', 'Tinted Rear Windows', 'Dark Tinted Glass'] },
+    { name: 'Metallic Paint', cat: 'Exterior', sig: 'standard', syns: ['Metallic', 'Pearlescent Paint'] },
+    { name: 'Electric Folding Mirrors', cat: 'Exterior', sig: 'minor', syns: ['Power Folding Mirrors', 'Heated Mirrors', 'Electric Mirrors', 'Auto Folding Mirrors'] },
 
     // Performance
-    { name: 'Cruise Control', cat: 'Performance', syns: ['Speed Limiter'] },
-    { name: 'Adaptive Cruise Control', cat: 'Performance', syns: ['ACC', 'Radar Cruise', 'Radar Cruise Control', 'Active Cruise Control'] },
-    { name: 'Sport Mode', cat: 'Performance', syns: ['Drive Mode Select', 'Driving Modes', 'Dynamic Mode', 'Drive Modes'] },
-    { name: 'Paddle Shifters', cat: 'Performance', syns: ['Paddle Shift', 'Gear Paddles', 'Steering Wheel Paddles'] },
-    { name: 'Start/Stop', cat: 'Performance', syns: ['Stop Start', 'Auto Start Stop', 'Start Stop System'] },
+    { name: 'Cruise Control', cat: 'Performance', sig: 'standard', syns: ['Speed Limiter'] },
+    { name: 'Adaptive Cruise Control', cat: 'Performance', sig: 'high', syns: ['ACC', 'Radar Cruise', 'Radar Cruise Control', 'Active Cruise Control'] },
+    { name: 'Sport Mode', cat: 'Performance', sig: 'standard', syns: ['Drive Mode Select', 'Driving Modes', 'Dynamic Mode', 'Drive Modes'] },
+    { name: 'Paddle Shifters', cat: 'Performance', sig: 'standard', syns: ['Paddle Shift', 'Gear Paddles', 'Steering Wheel Paddles'] },
+    { name: 'Start/Stop', cat: 'Performance', sig: 'minor', syns: ['Stop Start', 'Auto Start Stop', 'Start Stop System'] },
 
     // Convenience
-    { name: 'Keyless Entry', cat: 'Convenience', syns: ['Keyless Go', 'Keyless Start', 'Keyless Entry & Start', 'Smart Entry', 'Hands Free Tailgate'] },
-    { name: 'Electric Tailgate', cat: 'Convenience', syns: ['Power Tailgate', 'Powered Tailgate', 'Automatic Tailgate'] },
-    { name: 'Rain Sensing Wipers', cat: 'Convenience', syns: ['Auto Wipers', 'Automatic Wipers', 'Rain Sensor'] },
-    { name: 'Auto Lights', cat: 'Convenience', syns: ['Automatic Headlights', 'Automatic Lights', 'Auto Headlights'] },
-    { name: 'Auto Dimming Mirror', cat: 'Convenience', syns: ['Dimming Rear View Mirror', 'Electrochromatic Mirror'] },
-    { name: 'Multi-Function Steering Wheel', cat: 'Convenience', syns: ['Multifunction Steering Wheel', 'Steering Wheel Controls'] },
+    { name: 'Keyless Entry', cat: 'Convenience', sig: 'high', syns: ['Keyless Go', 'Keyless Start', 'Keyless Entry & Start', 'Smart Entry', 'Hands Free Tailgate'] },
+    { name: 'Electric Tailgate', cat: 'Convenience', sig: 'high', syns: ['Power Tailgate', 'Powered Tailgate', 'Automatic Tailgate'] },
+    { name: 'Rain Sensing Wipers', cat: 'Convenience', sig: 'minor', syns: ['Auto Wipers', 'Automatic Wipers', 'Rain Sensor'] },
+    { name: 'Auto Lights', cat: 'Convenience', sig: 'minor', syns: ['Automatic Headlights', 'Automatic Lights', 'Auto Headlights'] },
+    { name: 'Auto Dimming Mirror', cat: 'Convenience', sig: 'minor', syns: ['Dimming Rear View Mirror', 'Electrochromatic Mirror'] },
+    { name: 'Multi-Function Steering Wheel', cat: 'Convenience', sig: 'minor', syns: ['Multifunction Steering Wheel', 'Steering Wheel Controls'] },
 
     // Interior
-    { name: 'Ambient Lighting', cat: 'Interior', syns: ['Interior Ambient Lighting', 'Mood Lighting', 'Interior Lighting'] },
-    { name: 'Heated Windscreen', cat: 'Interior', syns: ['Heated Front Windscreen', 'Quickclear Windscreen'] },
-    { name: 'Dual Zone Air Con', cat: 'Interior', syns: [] },
+    { name: 'Ambient Lighting', cat: 'Interior', sig: 'standard', syns: ['Interior Ambient Lighting', 'Mood Lighting', 'Interior Lighting'] },
+    { name: 'Heated Windscreen', cat: 'Interior', sig: 'standard', syns: ['Heated Front Windscreen', 'Quickclear Windscreen'] },
+    { name: 'Dual Zone Air Con', cat: 'Interior', sig: 'standard', syns: [] },
 
     // EV/Charging
-    { name: 'Rapid Charging', cat: 'EV/Charging', syns: ['CCS Charging', 'DC Fast Charging', 'Fast Charging'] },
-    { name: 'Regenerative Braking', cat: 'EV/Charging', syns: ['Regen Braking', 'Energy Recovery'] },
-    { name: 'Heat Pump', cat: 'EV/Charging', syns: ['Heat Pump System'] },
+    { name: 'Rapid Charging', cat: 'EV/Charging', sig: 'standard', syns: ['CCS Charging', 'DC Fast Charging', 'Fast Charging'] },
+    { name: 'Regenerative Braking', cat: 'EV/Charging', sig: 'standard', syns: ['Regen Braking', 'Energy Recovery'] },
+    { name: 'Heat Pump', cat: 'EV/Charging', sig: 'standard', syns: ['Heat Pump System'] },
   ];
 
   for (const seed of seeds) {
     // Insert canonical term (skip if exists)
     try {
       db.run(
-        'INSERT OR IGNORE INTO feature_terms (canonical_name, category, created_at) VALUES (?, ?, ?)',
-        [seed.name, seed.cat, now]
+        'INSERT OR IGNORE INTO feature_terms (canonical_name, category, significance, created_at) VALUES (?, ?, ?, ?)',
+        [seed.name, seed.cat, seed.sig, now]
       );
     } catch (e) { /* already exists */ }
+
+    // Update significance for existing terms (seed data is authoritative)
+    try {
+      db.run(
+        'UPDATE feature_terms SET significance = ? WHERE canonical_name = ?',
+        [seed.sig, seed.name]
+      );
+    } catch (e) { /* ignore */ }
 
     // Insert self-synonym (canonical → canonical)
     const selfKey = seed.name.toLowerCase();
@@ -1557,11 +1578,11 @@ function lookupFeatureSynonyms(lookupKeys) {
 /**
  * Insert a canonical feature term (idempotent)
  */
-function saveFeatureTerm(canonicalName, category) {
+function saveFeatureTerm(canonicalName, category, significance = 'standard') {
   const now = new Date().toISOString();
   db.run(
-    'INSERT OR IGNORE INTO feature_terms (canonical_name, category, created_at) VALUES (?, ?, ?)',
-    [canonicalName, category || null, now]
+    'INSERT OR IGNORE INTO feature_terms (canonical_name, category, significance, created_at) VALUES (?, ?, ?, ?)',
+    [canonicalName, category || null, significance, now]
   );
   saveDatabase();
 }
@@ -1587,9 +1608,9 @@ function saveFeatureSynonym(rawTerm, canonicalName, source = 'ai', confidence = 
  * Get all canonical feature terms grouped by category (for AI prompt context)
  */
 function getAllFeatureTerms() {
-  const results = db.exec('SELECT canonical_name, category FROM feature_terms ORDER BY category, canonical_name');
+  const results = db.exec('SELECT canonical_name, category, significance FROM feature_terms ORDER BY category, canonical_name');
   if (!results.length) return [];
-  return results[0].values.map(row => ({ canonical_name: row[0], category: row[1] }));
+  return results[0].values.map(row => ({ canonical_name: row[0], category: row[1], significance: row[2] || 'standard' }));
 }
 
 export {

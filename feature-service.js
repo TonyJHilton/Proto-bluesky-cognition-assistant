@@ -88,13 +88,14 @@ async function normalizeFeatures(rawTerms) {
     }
   }
 
-  // Step 5: Build result with categories from DB
+  // Step 5: Build result with categories and significance from DB
   const allTerms = db.getAllFeatureTerms();
-  const categoryMap = new Map(allTerms.map(t => [t.canonical_name, t.category]));
+  const termInfoMap = new Map(allTerms.map(t => [t.canonical_name, { category: t.category, significance: t.significance || 'standard' }]));
 
   const results = [];
   for (const name of knownCanonicals) {
-    results.push({ name, category: categoryMap.get(name) || null });
+    const info = termInfoMap.get(name) || { category: null, significance: 'standard' };
+    results.push({ name, category: info.category, significance: info.significance });
   }
 
   return results;
@@ -154,14 +155,19 @@ ${terms.map((t, i) => `${i + 1}. "${t}"`).join('\n')}
 
 For each unknown term:
 1. If it matches an existing canonical term above (same feature, different wording), map it to that canonical term
-2. If it's a genuinely new feature not in the list above, propose a new canonical name with proper capitalisation and a category
+2. If it's a genuinely new feature not in the list above, propose a new canonical name with proper capitalisation, a category, AND a significance tier
 3. If the term is a compound feature describing multiple things (e.g. "B&O Premium Audio System and Ford SYNC 3 Navigation"), map to the MOST IMPORTANT feature it describes
 
 Categories: Technology, Comfort, Safety, Exterior, Interior, Performance, Convenience, EV/Charging
 
+Significance tiers (for NEW terms only):
+- "high" = premium feature that strongly influences buying decisions (e.g. panoramic roof, heated seats, 360 camera)
+- "standard" = expected at this price point, worth mentioning (e.g. alloy wheels, LED headlights, parking sensors)
+- "minor" = baseline/common feature, rarely a deciding factor (e.g. USB ports, ISOFIX, remote locking)
+
 Return ONLY a JSON array:
 [
-  {"raw": "original term", "canonical": "Canonical Name", "category": "Category", "isNew": true/false}
+  {"raw": "original term", "canonical": "Canonical Name", "category": "Category", "isNew": true/false, "significance": "high|standard|minor"}
 ]
 
 Rules:
@@ -170,6 +176,8 @@ Rules:
 - Be generous with matching - "Sat Nav" and "Navigation" are the same feature
 - Alloy wheel sizes (16", 17", 18" etc.) should all map to "Alloy Wheels"
 - Vague marketing terms, badges, or cosmetic trims that don't describe a specific feature should use canonical "Cosmetic/Trim" with category "Interior" or "Exterior"
+- For terms matching existing canonical names, "significance" can be omitted (existing DB value will be used)
+- For genuinely new terms (isNew: true), "significance" is required
 
 Return ONLY the JSON array, nothing else.`;
 
@@ -202,9 +210,9 @@ Return ONLY the JSON array, nothing else.`;
 
     // Save ALL results to DB
     for (const r of results) {
-      // If it's a new canonical term, create it
+      // If it's a new canonical term, create it with significance
       if (r.isNew) {
-        db.saveFeatureTerm(r.canonical, r.category);
+        db.saveFeatureTerm(r.canonical, r.category, r.significance || 'standard');
       }
       // Save the synonym mapping
       db.saveFeatureSynonym(r.raw, r.canonical, 'ai', 0.9);
@@ -221,11 +229,30 @@ Return ONLY the JSON array, nothing else.`;
 }
 
 /**
+ * Group an array of features by significance tier.
+ * @param {Array<{name: string, category: string, significance: string}>} features
+ * @returns {{ high: Array, standard: Array, minor: Array }}
+ */
+function groupBySignificance(features) {
+  const grouped = { high: [], standard: [], minor: [] };
+  for (const f of features) {
+    const tier = f.significance || 'standard';
+    if (grouped[tier]) {
+      grouped[tier].push(f);
+    } else {
+      grouped.standard.push(f);
+    }
+  }
+  return grouped;
+}
+
+/**
  * Compare two sets of normalized features.
+ * Returns results grouped by significance tier with summary counts.
  *
- * @param {Array<{name: string, category: string}>} ours
- * @param {Array<{name: string, category: string}>} theirs
- * @returns {{ weHaveTheyDont: Array, theyHaveWeDont: Array, shared: Array }}
+ * @param {Array<{name: string, category: string, significance: string}>} ours
+ * @param {Array<{name: string, category: string, significance: string}>} theirs
+ * @returns {{ weHaveTheyDont: {high,standard,minor}, theyHaveWeDont: {high,standard,minor}, shared: {high,standard,minor}, summary: object }}
  */
 function compareFeatures(ours, theirs) {
   const ourNames = new Set(ours.map(f => f.name));
@@ -234,25 +261,46 @@ function compareFeatures(ours, theirs) {
   const ourMap = new Map(ours.map(f => [f.name, f]));
   const theirMap = new Map(theirs.map(f => [f.name, f]));
 
-  const weHaveTheyDont = [];
-  const theyHaveWeDont = [];
-  const shared = [];
+  const weHaveTheyDontFlat = [];
+  const theyHaveWeDontFlat = [];
+  const sharedFlat = [];
 
   for (const name of ourNames) {
     if (theirNames.has(name)) {
-      shared.push(ourMap.get(name));
+      sharedFlat.push(ourMap.get(name));
     } else {
-      weHaveTheyDont.push(ourMap.get(name));
+      weHaveTheyDontFlat.push(ourMap.get(name));
     }
   }
 
   for (const name of theirNames) {
     if (!ourNames.has(name)) {
-      theyHaveWeDont.push(theirMap.get(name));
+      theyHaveWeDontFlat.push(theirMap.get(name));
     }
   }
 
-  return { weHaveTheyDont, theyHaveWeDont, shared };
+  // Group by significance tier
+  const weHaveTheyDont = groupBySignificance(weHaveTheyDontFlat);
+  const theyHaveWeDont = groupBySignificance(theyHaveWeDontFlat);
+  const shared = groupBySignificance(sharedFlat);
+
+  const countTier = (grouped) => ({
+    high: grouped.high.length,
+    standard: grouped.standard.length,
+    minor: grouped.minor.length,
+    total: grouped.high.length + grouped.standard.length + grouped.minor.length
+  });
+
+  return {
+    weHaveTheyDont,
+    theyHaveWeDont,
+    shared,
+    summary: {
+      weHaveTheyDont: countTier(weHaveTheyDont),
+      theyHaveWeDont: countTier(theyHaveWeDont),
+      shared: countTier(shared)
+    }
+  };
 }
 
 export {

@@ -249,6 +249,8 @@ async function generateInsights(stockId, options = {}) {
     const theirRaw = comp.details?.features || [];
     comp.normalizedFeatures = await normalizeFeatures(theirRaw);
     comp.featureComparison = compareFeatures(ourNormalized, comp.normalizedFeatures);
+    const s = comp.featureComparison.summary;
+    console.log(`   vs ${(comp.title || '?').substring(0, 35)}: +${s.weHaveTheyDont.total} ours, -${s.theyHaveWeDont.total} theirs, ${s.shared.total} shared (their raw features: ${theirRaw.length})`);
   }
 
   console.log(`   Our features: ${ourNormalized.length} canonical terms`);
