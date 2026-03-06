@@ -88,22 +88,24 @@ async function generateInsights(stockId, options = {}) {
     searchParams.maxYear = vehicle.year_of_manufacture + 3;
   }
   
-  // TODO: CarGurus disabled for now - needs fixing
-  const autotraderResult = await competitor.searchAutoTrader(searchParams, (p) => console.log(`   AutoTrader: ${p}`));
-  const cargurusResult = { success: false, vehicles: [] }; // Disabled
-  // const cargurusResult = await competitor.searchCarGurus(searchParams, (p) => console.log(`   CarGurus: ${p}`));
-  
-  costs.scraping_cost += 0.02; // £0.02 for AutoTrader only
-  
+  // Search both portals in parallel
+  const [autotraderResult, cargurusResult] = await Promise.all([
+    competitor.searchAutoTrader(searchParams, (p) => console.log(`   AutoTrader: ${p}`)),
+    competitor.searchCarGurus(searchParams, (p) => console.log(`   CarGurus: ${p}`))
+  ]);
+
+  costs.scraping_cost += 0.02; // estimated scraping cost
+
   // Combine results
   const autotraderVehicles = autotraderResult.success ? (autotraderResult.vehicles || []) : [];
-  const cargurusVehicles = []; // Disabled
-  
+  const cargurusVehicles = cargurusResult.success ? (cargurusResult.vehicles || []) : [];
+
   autotraderVehicles.forEach(v => v.source = 'AutoTrader');
-  
-  const allCompetitors = [...autotraderVehicles];
-  
-  console.log(`   Found: ${autotraderVehicles.length} from AutoTrader (CarGurus disabled)`);
+  cargurusVehicles.forEach(v => v.source = 'CarGurus');
+
+  const allCompetitors = [...autotraderVehicles, ...cargurusVehicles];
+
+  console.log(`   Found: ${autotraderVehicles.length} from AutoTrader, ${cargurusVehicles.length} from CarGurus`);
   
   if (allCompetitors.length === 0) {
     return {
@@ -134,8 +136,12 @@ async function generateInsights(stockId, options = {}) {
             totalFound: autotraderResult.totalFound || 0
           },
           cargurus: {
-            searched: false,
-            note: 'CarGurus currently disabled'
+            searched: true,
+            success: cargurusResult.success,
+            searchUrl: cargurusResult.searchUrl,
+            error: cargurusResult.error || null,
+            vehiclesReturned: cargurusResult.vehiclesReturned || 0,
+            totalFound: cargurusResult.totalFound || 0
           }
         }
       }
@@ -263,18 +269,53 @@ async function generateInsights(stockId, options = {}) {
   console.log(`   Our features: ${ourNormalized.length} canonical terms`);
 
   // ============================================
-  // AI INSIGHTS - SKIPPED FOR NOW
-  // Focus on getting the raw data right first
+  // STEP 7: Generate AI insights
   // ============================================
+  console.log('\n🧠 Step 7: Generating AI insights...');
+
+  let generatedInsights = [];
+  let insightIds = [];
+
+  try {
+    const aiResult = await claudeGenerateInsights(vehicle, detailedCompetitors, marketOverview, ourNormalized);
+    costs.ai_cost += aiResult.cost;
+    generatedInsights = aiResult.insights;
+
+    console.log(`   Generated ${generatedInsights.length} insights`);
+
+    // Save insights to database
+    if (generatedInsights.length > 0) {
+      const comparisonData = JSON.stringify({
+        ourFeatures: ourNormalized.length,
+        competitors: detailedCompetitors.map(c => ({
+          title: c.title,
+          featureSummary: c.featureComparison?.summary || null
+        }))
+      });
+
+      insightIds = db.saveInsights(
+        vehicle.stock_id,
+        vehicle.dealership_id,
+        generatedInsights,
+        costs,
+        marketOverview,
+        comparisonData
+      );
+      console.log(`   Saved ${insightIds.length} insights to database`);
+    }
+  } catch (e) {
+    console.error(`   ❌ AI insight generation failed: ${e.message}`);
+  }
 
   costs.total_cost = costs.scraping_cost + costs.ai_cost;
 
   console.log('\n' + '='.repeat(60));
-  console.log('✅ DATA COLLECTION COMPLETE (AI insights skipped)');
+  console.log('✅ INSIGHT GENERATION COMPLETE');
   console.log(`   Scraping cost: £${costs.scraping_cost.toFixed(3)}`);
   console.log(`   AI cost: £${costs.ai_cost.toFixed(4)}`);
   console.log(`   Total cost: £${costs.total_cost.toFixed(4)}`);
   console.log(`   Competitors scraped: ${detailedCompetitors.length}`);
+  console.log(`   Insights generated: ${generatedInsights.length}`);
   console.log('='.repeat(60) + '\n');
   
   // Collect screenshots
@@ -317,8 +358,8 @@ async function generateInsights(stockId, options = {}) {
       normalizedFeatures: ourNormalized,
       images: vehicle.images ? JSON.parse(vehicle.images) : []
     },
-    insights: [], // AI insights skipped for now
-    insightIds: [],
+    insights: generatedInsights,
+    insightIds,
     marketOverview,
     competitors: detailedCompetitors.map(c => ({
       title: c.title,
@@ -512,7 +553,7 @@ No explanation, just the JSON array.`;
 /**
  * Have Claude generate insights from the comparison
  */
-async function claudeGenerateInsights(ourVehicle, competitors, marketOverview) {
+async function claudeGenerateInsights(ourVehicle, competitors, marketOverview, ourNormalized) {
   // Format our vehicle
   const ourVehicleText = `
 STOCK ID: ${ourVehicle.stock_id}
@@ -534,10 +575,37 @@ Description: ${ourVehicle.description ? 'Yes (' + ourVehicle.description.length 
 Attention Grabber: ${ourVehicle.attention_grabber || 'MISSING'}
 Options: ${ourVehicle.options ? ourVehicle.options.substring(0, 200) + '...' : 'N/A'}`;
 
+  // Format our normalized features by significance
+  const ourFeaturesByTier = { high: [], standard: [], minor: [] };
+  for (const f of ourNormalized) {
+    const tier = f.significance || 'standard';
+    if (ourFeaturesByTier[tier]) ourFeaturesByTier[tier].push(f.name);
+  }
+  const ourFeaturesText = `
+OUR KEY FEATURES:
+  High-value: ${ourFeaturesByTier.high.join(', ') || 'None identified'}
+  Standard: ${ourFeaturesByTier.standard.join(', ') || 'None identified'}
+  Minor: ${ourFeaturesByTier.minor.join(', ') || 'None identified'}`;
+
   // Format competitors - clearer format for Claude to reference
   const competitorText = competitors.map((c, i) => {
     const details = c.details || {};
+    const fc = c.featureComparison;
     const num = i + 1;
+
+    // Build feature comparison summary for this competitor
+    let featureText = '';
+    if (fc) {
+      const advantageHigh = fc.weHaveTheyDont.high.map(f => f.name);
+      const advantageStd = fc.weHaveTheyDont.standard.map(f => f.name);
+      const disadvantageHigh = fc.theyHaveWeDont.high.map(f => f.name);
+      const disadvantageStd = fc.theyHaveWeDont.standard.map(f => f.name);
+      featureText = `
+- OUR ADVANTAGES (features we have, they don't): ${advantageHigh.length > 0 ? `HIGH: ${advantageHigh.join(', ')}` : ''}${advantageStd.length > 0 ? ` | STANDARD: ${advantageStd.join(', ')}` : ''}${advantageHigh.length === 0 && advantageStd.length === 0 ? 'None' : ''}
+- THEIR ADVANTAGES (features they have, we don't): ${disadvantageHigh.length > 0 ? `HIGH: ${disadvantageHigh.join(', ')}` : ''}${disadvantageStd.length > 0 ? ` | STANDARD: ${disadvantageStd.join(', ')}` : ''}${disadvantageHigh.length === 0 && disadvantageStd.length === 0 ? 'None' : ''}
+- Feature summary: +${fc.summary.weHaveTheyDont.total} ours, -${fc.summary.theyHaveWeDont.total} theirs, ${fc.summary.shared.total} shared`;
+    }
+
     return `
 COMPETITOR ${num}: ${c.title || 'Unknown'}
 - Price: £${c.price?.toLocaleString() || '?'}
@@ -547,8 +615,7 @@ COMPETITOR ${num}: ${c.title || 'Unknown'}
 - Owners: ${details.owners || 'Unknown'}
 - Service History: ${details.serviceHistory || 'Unknown'}
 - Warranty: ${details.warranty || 'None mentioned'}
-- Features mentioned: ${details.features ? details.features.slice(0, 8).join(', ') : 'None listed'}
-- Dealer: ${details.dealer || c.dealer || 'Unknown'}`;
+- Dealer: ${details.dealer || c.dealer || 'Unknown'}${featureText}`;
   }).join('\n');
 
   // Format market overview
@@ -564,11 +631,13 @@ ${Object.keys(marketOverview.dealRatings || {}).length > 0 ?
 
 ## OUR VEHICLE
 ${ourVehicleText}
+${ourFeaturesText}
 
 ## MARKET OVERVIEW
 ${overviewText}
 
 ## COMPETITORS (numbered for reference)
+Each competitor includes a feature comparison showing which high-value and standard features WE have that THEY don't (our advantages to promote) and which THEY have that WE don't (gaps to be aware of).
 ${competitorText}
 
 ## YOUR TASK
@@ -579,6 +648,7 @@ Generate 2-4 specific, actionable insights. Each insight MUST:
 2. Be COMPARATIVE - show the actual numbers/differences
 3. Be ACTIONABLE - tell them exactly what to do
 4. Include ALL related competitor numbers in relatedCompetitors array
+5. USE THE FEATURE DATA - when we have high-value features that competitors lack, tell the dealer to promote them. When competitors have features we lack, flag it as a pricing/positioning consideration.
 
 ## EXAMPLE GOOD INSIGHTS:
 
@@ -586,10 +656,10 @@ BAD: "Your vehicle has low mileage compared to competitors"
 GOOD: "You have a major mileage advantage over Competitor 2 (2018 Mondeo, 51,007 miles at £12,799) and Competitor 4 (2017 Mondeo, 48,234 miles at £11,500). Your 31,555 miles is 38% lower - emphasise 'Exceptionally Low Mileage' in your title and description."
 
 BAD: "Your Titanium variant has premium features"
-GOOD: "Your Titanium EcoBoost includes alloys, Bluetooth, and climate control. Competitors 1, 3, and 5 don't highlight these features in their listings - add a bullet list of your premium features to stand out."
+GOOD: "You have Satellite Navigation and Heated Seats that Competitors 1, 3, and 5 all lack despite similar pricing. Add these to your listing headline - these are high-value features buyers actively search for."
 
 BAD: "Consider adjusting your price"
-GOOD: "You're priced at £12,995 while Competitor 3 (same year, higher mileage at 45,000) is asking £11,800. Either reduce by £500 to be competitive, or emphasise your mileage advantage to justify the premium."
+GOOD: "You're priced at £12,995 while Competitor 3 (same year, higher mileage at 45,000) is asking £11,800. However, you have Leather Upholstery and Parking Sensors that they lack - emphasise these to justify your premium."
 
 ## OUTPUT FORMAT
 
@@ -597,7 +667,7 @@ Return ONLY valid JSON:
 {
   "insights": [
     {
-      "type": "highlight_mileage|highlight_warranty|highlight_spec|highlight_service_history|price_high|price_low|add_photos|improve_description|competitive_advantage|presentation",
+      "type": "highlight_mileage|highlight_warranty|highlight_spec|highlight_service_history|price_high|price_low|add_photos|improve_description|competitive_advantage|feature_advantage|presentation",
       "headline": "Action-focused headline (max 50 chars)",
       "detail": "Specific insight with competitor references and exact numbers. Tell them exactly what to do.",
       "priority": 1,
