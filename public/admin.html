@@ -1268,13 +1268,55 @@
           <div style="grid-column: span 2; text-align: center; padding: 20px;">
             <p style="margin-bottom: 10px; color: #888;">View search results:</p>
             ${data.searchUrls.autotrader ? `<a href="${data.searchUrls.autotrader}" target="_blank" style="display: block; margin: 5px 0; color: #4a90a4;">AutoTrader Search →</a>` : ''}
+            ${data.searchUrls.cargurus ? `<a href="${data.searchUrls.cargurus}" target="_blank" style="display: block; margin: 5px 0; color: #4a90a4;">CarGurus Search →</a>` : ''}
           </div>
         `;
       }
 
+      // AI Insights panel
+      displayInsights(data.insights || []);
+
       // Costs
       document.getElementById('costAi').textContent = `£${(data.costs?.ai_cost || 0).toFixed(4)}`;
       document.getElementById('costTotal').textContent = `£${(data.costs?.ai_cost || 0).toFixed(4)}`;
+    }
+
+    function displayInsights(insights) {
+      const panel = document.getElementById('insightsPanel');
+      const container = document.getElementById('insightsContainer');
+
+      if (!insights || insights.length === 0) {
+        panel.style.display = 'none';
+        return;
+      }
+
+      panel.style.display = '';
+      const priorityLabels = { 1: 'Urgent', 2: 'Recommended', 3: 'Nice to have' };
+      const priorityColors = { 1: '#dc3545', 2: '#fd7e14', 3: '#6c757d' };
+
+      container.innerHTML = insights.map((ins, i) => `
+        <div style="padding: 12px; margin-bottom: 10px; background: #f8f9fa; border-radius: 8px; border-left: 4px solid ${priorityColors[ins.priority] || '#6c757d'};">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+            <strong style="font-size: 14px;">${escapeHtml(ins.headline || '')}</strong>
+            <span style="font-size: 11px; color: ${priorityColors[ins.priority] || '#6c757d'}; font-weight: 600;">
+              ${priorityLabels[ins.priority] || ''}
+            </span>
+          </div>
+          <div style="font-size: 13px; color: #444; line-height: 1.5;">${escapeHtml(ins.detail || '')}</div>
+          ${ins.relatedCompetitors?.length ? `<div style="font-size: 11px; color: #888; margin-top: 6px;">Competitors: ${ins.relatedCompetitors.join(', ')}</div>` : ''}
+        </div>
+      `).join('');
+    }
+
+    function renderCompetitorNotes(competitorNum, insights) {
+      if (!insights || insights.length === 0) return '<span class="field-missing">-</span>';
+      const related = insights.filter(ins =>
+        ins.relatedCompetitors && ins.relatedCompetitors.includes(competitorNum)
+      );
+      if (related.length === 0) return '<span class="field-missing">-</span>';
+      return related.map(ins =>
+        `<span style="font-size: 11px; display: block; margin-bottom: 4px;" title="${escapeHtml(ins.detail || '')}">${escapeHtml(ins.headline || '')}</span>`
+      ).join('');
     }
 
     function escapeHtml(text) {
@@ -1465,7 +1507,7 @@
             <td>${fieldOrDash(location)}</td>
             <td class="cell-features" style="${advSummary.total ? 'background:#e6f4ea;' : ''}">${renderTieredFeatures(advantages, advSummary)}</td>
             <td class="cell-features cell-features-bad" style="${disadvSummary.total ? 'background:#fce8e6;' : ''}">${renderTieredFeatures(disadvantages, disadvSummary)}</td>
-            <td class="cell-notes"><em>AI insights paused</em></td>
+            <td class="cell-notes">${renderCompetitorNotes(i + 1, data.insights)}</td>
             <td><a href="${c.link}" target="_blank">View →</a></td>
             <td class="cell-screenshot">${screenshotCell}</td>
           </tr>
