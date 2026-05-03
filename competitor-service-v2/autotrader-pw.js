@@ -303,19 +303,20 @@ async function extractListingsFromPage(page) {
       // these fields are filled from the AT Overview block downstream.
       const fuel = null;
 
-      // Distance / location — AT cards typically show "Townname (N miles)"
+      // Location only — AT search cards often show "Townname (N miles)"
+      // but for national-delivery dealers (cinch shows 5, CarSupermarket 6,
+      // Carsa 23 etc.) those numbers are template placeholders, not real
+      // distances. Cycle 2 audit found these consistently leaking. We now
+      // extract location from the card but leave distance to the detail-page
+      // dealer card (which carries the real "X miles away" line).
       let location = null;
-      let distance = null;
-      // Format A: "Coventry (5 miles)"
       const locWithDist = text.match(/([A-Z][A-Za-z\-\s]{1,40}?)\s*\((\d+)\s*miles?\)/);
       if (locWithDist) {
         location = locWithDist[1].trim();
-        distance = parseInt(locWithDist[2], 10);
-      } else {
-        // Format B: "5 miles away" with no town
-        const distOnly = text.match(/(\d+)\s*miles?\s*away/i);
-        if (distOnly) distance = parseInt(distOnly[1], 10);
       }
+      // Distance: always null at list-page extraction time; populated only
+      // by detail-page recovery/enrichment from a verified line in dealerCardText.
+      const distance = null;
 
       out.push({
         listingId,
@@ -616,6 +617,27 @@ async function fetchOverviewQuick(context, url) {
         .filter(Boolean)
         .reduce((a, b) => (b.length > a.length ? b : a), '');
 
+      // If the resulting title is JUST "<year> <colour> <make> <model>"
+      // (the docTitle pattern when H1 wasn't found / sibling derivative
+      // wasn't found), try to recover a derivative from the broader page
+      // body. AT renders the trim immediately after the H1 in body text.
+      // Cycle 2 found this on Ford Transit #35 and Suzuki e Vitara test #2.
+      const isJustYearMakeModel = title && /^(\d{4}\s+)?[A-Z][a-z]+\s+[A-Z][\w-]+(\s+[\w-]+)?$/.test(title);
+      if (isJustYearMakeModel && h1Text) {
+        // Look for a body-text line that contains the H1 and what follows it
+        const bodyText = document.body?.innerText || '';
+        const escH1 = h1Text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const re = new RegExp(`${escH1}\\s*\\n([^\\n]{4,160})`, 'i');
+        const m = bodyText.match(re);
+        if (m) {
+          const next = m[1].trim();
+          // Only use it if it looks like a derivative (has trim signals)
+          if (/\b(\d\.\d|BHP|ps|kW|kWh|\d+dr|Euro \d|Auto|Manual|HDi|TDi|TDCi|TSI|TFSI|MHEV|PHEV|Hybrid|BlueHDi)\b/i.test(next)) {
+            title = `${h1Text} ${next}`.replace(/\s+/g, ' ');
+          }
+        }
+      }
+
       // Prefer JSON-LD if present — most accurate for numeric fields.
       const ld = document.querySelectorAll('script[type="application/ld+json"]');
       let priceLd = null;
@@ -710,17 +732,7 @@ async function fetchOverviewQuick(context, url) {
       }
 
       // Dealer name — multi-strategy ladder, audit-validated order.
-      // The OLD heading-near-logo strategy was picking up the page H1 ("2023
-      // Peugeot Partner") because the H1 lives in an ancestor of the logo's
-      // container. We now try the dealer-card "From X" line first (which is
-      // 100% reliable per the verification audit), and gate the
-      // heading-near-logo strategy to skip anything that looks like the
-      // vehicle headline.
-      //
-      // We also capture dealerCardText here to (a) extract the dealer and
-      // (b) extract the location below.
-      let dealer = dealerLd;  // JSON-LD seller name is always trustworthy
-      let dealerSource = dealerLd ? 'json-ld' : null;
+      // We capture dealerCardText first (used by both dealer + location).
       let dealerCardText = null;
       if (logoEl) {
         let container = logoEl;
@@ -733,6 +745,26 @@ async function fetchOverviewQuick(context, url) {
             break;
           }
         }
+      }
+
+      // PRIVATE SELLER detection — runs FIRST. The page reliably says
+      // "Private seller" in body text on these listings; if it does, every
+      // other dealer-extraction strategy is misleading (json-ld sometimes
+      // returns a town, body-from might match a misleading "From <Town>",
+      // heading-near-logo might find an unrelated heading). Cycle 2 found
+      // this on Isuzu D-Max #14, Ford Transit #79, BMW X1 #94, Grand Tourneo
+      // Connect #6 — all extracted town names as the dealer.
+      let dealer = null;
+      let dealerSource = null;
+      if (/\bPrivate\s+seller\b/i.test(text)) {
+        dealer = 'Private seller';
+        dealerSource = 'private-seller';
+      }
+      // STRATEGY 0: JSON-LD seller name (always trustworthy, but skip if
+      // we already detected this is a private listing).
+      if (!dealer && dealerLd) {
+        dealer = dealerLd;
+        dealerSource = 'json-ld';
       }
 
       // STRATEGY 1: dealerCardText "From <Name>" — the canonical AT pattern.
@@ -813,16 +845,6 @@ async function fetchOverviewQuick(context, url) {
           dealer = m[1].trim();
           dealerSource = 'sold-by';
         }
-      }
-
-      // PRIVATE SELLER detection — runs BEFORE the body-from-no-logo
-      // strategy, because that strategy may match misleading "From <Town>"
-      // patterns on private listings and emit the town as the dealer name.
-      // Cycle 2 audits found this on Isuzu D-Max #14 (got "Darlington"),
-      // Ford Grand Tourneo Connect #6 ("Newcastle Upon Tyne"), and others.
-      if (!dealer && /\bPrivate\s+seller\b/i.test(text)) {
-        dealer = 'Private seller';
-        dealerSource = 'private-seller';
       }
 
       // STRATEGY 6: body-text "From X" pattern WITHOUT logo anchor.
@@ -935,7 +957,12 @@ async function fetchOverviewQuick(context, url) {
         bodyType: bodyLd,
         bhp: bhpLd || (bhpTxt ? parseInt(bhpTxt[1], 10) : null),
         engineSize: engineTxt ? parseFloat(engineTxt[1]) : null,
-        dealer: dealer ? dealer.slice(0, 100) : null,
+        // Defensive: filter out the literal string "undefined" (Cycle 2
+        // audit found one Toyota Corolla listing where this leaked
+        // through). Anything that's not a real string-with-content → null.
+        dealer: dealer && typeof dealer === 'string' && dealer !== 'undefined' && dealer.length >= 2
+          ? dealer.slice(0, 100)
+          : null,
         dealerSource,
         dealRating,
         sellerLogoUrl,
