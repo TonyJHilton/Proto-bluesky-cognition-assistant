@@ -18,6 +18,8 @@ import * as claude from './claude-service.js';
 import * as competitor from './competitor-service/index.js';
 import * as budget from './budget-service.js';
 import * as insights from './insight-service.js';
+import * as insightsV2 from './insight-service-v2.js';
+import { getApiClients } from './multi-cognition.js';
 
 // Load environment variables
 dotenv.config();
@@ -213,74 +215,82 @@ app.post('/api/sync/dealerships', async (req, res) => {
 });
 
 /**
- * Sync ALL vehicles from ALL dealerships
+ * Sync ALL vehicles from ALL dealerships across ALL configured Cognition API keys.
+ * v2: loops over every configured key (e.g. primary + Sherwoods) and tags each
+ * dealership with its api_key_source. v1 single-key behaviour preserved.
  */
 app.post('/api/sync/all', async (req, res) => {
   try {
-    console.log('🔄 Syncing ALL dealerships and vehicles...');
-    
-    // First, get all dealerships
-    const dealerships = await cognition.getDealerships();
-    console.log(`📋 Found ${dealerships.length} dealerships`);
-    
+    const apiClients = getApiClients();
+    console.log(`🔄 Syncing ALL dealerships across ${apiClients.length} API key(s): ${apiClients.map(c => c.source).join(', ')}`);
+
     let totalVehicles = 0;
+    let totalDealerships = 0;
     const results = [];
-    
-    // Sync each dealership
-    for (const dealership of dealerships) {
+
+    for (const { source, client } of apiClients) {
+      console.log(`\n🔑 Syncing key source: ${source}`);
+      let dealerships;
       try {
-        console.log(`🔄 Syncing dealership ${dealership.id}: ${dealership.name}...`);
-        db.saveDealership(dealership);
-        
-        const vehicles = await cognition.getVehicles(dealership.id);
-        
-        // Debug: log raw API response
-        console.log(`📦 Raw API returned ${vehicles.length} vehicles`);
-        if (vehicles.length > 0) {
-          console.log('📋 Sample vehicle keys:', Object.keys(vehicles[0]));
-          console.log('📋 Sample vehicle stockId:', vehicles[0].stockId);
-          console.log('📋 Sample vehicle cosmosVehicleId:', vehicles[0].cosmosVehicleId);
+        dealerships = await client.getDealerships();
+      } catch (e) {
+        console.error(`❌ Failed to fetch dealerships for ${source}:`, e.message);
+        results.push({ source, error: `getDealerships failed: ${e.message}` });
+        continue;
+      }
+      console.log(`📋 ${source}: ${dealerships.length} dealerships`);
+      totalDealerships += dealerships.length;
+
+      for (const dealership of dealerships) {
+        try {
+          console.log(`🔄 [${source}] Syncing dealership ${dealership.id}: ${dealership.name}...`);
+          db.saveDealership(dealership, source);
+
+          const vehicles = await client.getVehicles(dealership.id);
+          console.log(`📦 [${source}] Raw API returned ${vehicles.length} vehicles`);
+
+          const vehiclesWithDealership = vehicles.map(v => ({
+            ...v,
+            dealershipId: dealership.id
+          }));
+
+          db.saveVehicles(vehiclesWithDealership);
+
+          console.log(`✅ [${source}] Dealership ${dealership.id}: ${vehicles.length} vehicles`);
+
+          results.push({
+            source,
+            dealershipId: dealership.id,
+            dealershipName: dealership.name,
+            vehicleCount: vehicles.length
+          });
+
+          totalVehicles += vehicles.length;
+        } catch (dealerError) {
+          console.error(`❌ [${source}] Error syncing dealership ${dealership.id}:`, dealerError.message);
+          results.push({
+            source,
+            dealershipId: dealership.id,
+            dealershipName: dealership.name,
+            error: dealerError.message
+          });
         }
-        
-        // Add dealership ID to each vehicle
-        const vehiclesWithDealership = vehicles.map(v => ({
-          ...v,
-          dealershipId: dealership.id
-        }));
-        
-        db.saveVehicles(vehiclesWithDealership);
-        
-        console.log(`✅ Dealership ${dealership.id}: ${vehicles.length} vehicles`);
-        
-        results.push({
-          dealershipId: dealership.id,
-          dealershipName: dealership.name,
-          vehicleCount: vehicles.length
-        });
-        
-        totalVehicles += vehicles.length;
-      } catch (dealerError) {
-        console.error(`❌ Error syncing dealership ${dealership.id}:`, dealerError.message);
-        results.push({
-          dealershipId: dealership.id,
-          dealershipName: dealership.name,
-          error: dealerError.message
-        });
       }
     }
 
-    res.json({ 
-      success: true, 
-      message: `Synced ${totalVehicles} vehicles from ${dealerships.length} dealerships`,
-      totalDealerships: dealerships.length,
-      totalVehicles: totalVehicles,
-      results: results
+    res.json({
+      success: true,
+      message: `Synced ${totalVehicles} vehicles from ${totalDealerships} dealerships across ${apiClients.length} API key(s)`,
+      totalApiKeys: apiClients.length,
+      totalDealerships,
+      totalVehicles,
+      results
     });
   } catch (error) {
     console.error('Error syncing all:', error);
-    res.status(error.status || 500).json({ 
-      success: false, 
-      error: error.message 
+    res.status(error.status || 500).json({
+      success: false,
+      error: error.message
     });
   }
 });
@@ -318,9 +328,9 @@ app.get('/api/vehicles/search', (req, res) => {
     const filters = {};
 
     // String filters
-    ['manufacturer', 'model', 'fuelType', 'transmission', 'bodyType', 
+    ['manufacturer', 'model', 'fuelType', 'transmission', 'bodyType',
      'colour', 'lifecycleState', 'vehicleType', 'ownershipCondition',
-     'sortBy', 'sortDir'].forEach(key => {
+     'sortBy', 'sortDir', 'apiKeySource'].forEach(key => {
       if (req.query[key]) {
         filters[key] = req.query[key];
       }
@@ -765,6 +775,77 @@ app.get('/api/insights/:id', (req, res) => {
 });
 
 // ============================================
+// V2 INSIGHT ROUTES
+// ============================================
+
+/**
+ * Stage A: kick off a v2 run, do search + pre-filter + version-match.
+ * Returns the run id, accepted (chart) competitors, and rejected list.
+ */
+app.post('/api/insights/v2/start', async (req, res) => {
+  try {
+    const { stockId, postcode, radius, maxPages } = req.body || {};
+    if (!stockId) {
+      return res.status(400).json({ success: false, error: 'stockId is required' });
+    }
+    const result = await insightsV2.startRun(stockId, { postcode, radius, maxPages });
+    res.json({ success: true, ...result });
+  } catch (e) {
+    console.error('v2 startRun error:', e);
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+/**
+ * Stage B: dealer's shortlist confirmed - deep scrape + Sonnet analysis + recommendation.
+ */
+app.post('/api/insights/v2/:runId/shortlist', async (req, res) => {
+  try {
+    const runId = Number(req.params.runId);
+    const { shortlistIds } = req.body || {};
+    const result = await insightsV2.submitShortlist(runId, shortlistIds);
+    res.json({ success: true, ...result });
+  } catch (e) {
+    console.error('v2 submitShortlist error:', e);
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+/**
+ * List recent v2 runs (dashboard).
+ * MUST be registered before the /:runId route below, otherwise Express
+ * matches "runs" as a runId. Also bare /v2 collides with v1's /:id route
+ * defined further up, hence the /v2/runs path.
+ */
+app.get('/api/insights/v2/runs', (req, res) => {
+  try {
+    const limit = req.query.limit ? Number(req.query.limit) : 50;
+    const runs = insightsV2.listRuns({ limit });
+    res.json({ success: true, count: runs.length, runs });
+  } catch (e) {
+    console.error('v2 listRuns error:', e);
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+/**
+ * Re-open a saved v2 run (page refresh / bookmark).
+ */
+app.get('/api/insights/v2/:runId', (req, res) => {
+  try {
+    const runId = Number(req.params.runId);
+    const run = insightsV2.getRun(runId);
+    if (!run) {
+      return res.status(404).json({ success: false, error: 'Run not found' });
+    }
+    res.json({ success: true, ...run });
+  } catch (e) {
+    console.error('v2 getRun error:', e);
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+// ============================================
 // START SERVER
 // ============================================
 
@@ -808,12 +889,20 @@ API Endpoints:
     POST /api/competitor/cargurus/listing
     POST /api/competitor/all/search
 
-  Insights:
+  Insights (v1):
     POST /api/insights/generate          <-- Generate for a vehicle
     GET  /api/insights/pending           <-- Get pending insights
     GET  /api/insights/vehicle/:stockId  <-- Get insights for vehicle
     GET  /api/insights/stats             <-- Admin stats
     POST /api/insights/:id/action        <-- Mark as actioned
     POST /api/insights/:id/ignore        <-- Mark as ignored
+
+  Insights v2 (dealer-driven, Playwright AT scraper):
+    POST /api/insights/v2/start                  <-- Stage A: search + filter
+    POST /api/insights/v2/:runId/shortlist       <-- Stage B: deep scrape + recommendation
+    GET  /api/insights/v2/:runId                 <-- Re-open a saved run
+    GET  /api/insights/v2/runs                   <-- List recent runs
+
+  Open http://localhost:${PORT}/admin-v2.html for the v2 admin page.
   `);
 });

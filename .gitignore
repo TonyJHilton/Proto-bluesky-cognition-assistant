@@ -4,4 +4,5 @@ node_modules/
 data.ms/
 dumps/
 public/screenshots/
+public/screenshots-v2/
 meilisearch-enterprise-windows-amd64.exe

@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Insights v2 - Cognition Assistant</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+      background: #f5f7fa;
+      color: #333;
+      line-height: 1.5;
+    }
+    .header {
+      background: white;
+      border-bottom: 1px solid #e0e0e0;
+      padding: 16px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .header h1 { font-size: 1.4rem; color: #1a1a2e; }
+    .header h1 .v2 {
+      display: inline-block;
+      background: #4a90a4;
+      color: white;
+      font-size: 0.7rem;
+      padding: 2px 8px;
+      border-radius: 4px;
+      margin-left: 8px;
+      vertical-align: middle;
+      letter-spacing: 1px;
+    }
+    .back-link { color: #4a90a4; text-decoration: none; font-size: 14px; }
+    .main-container { max-width: 1600px; margin: 0 auto; padding: 24px; }
+
+    .panel {
+      background: white;
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 20px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    }
+    .panel h2 {
+      font-size: 1.05rem;
+      color: #1a1a2e;
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .panel h2 .badge {
+      font-size: 0.7rem;
+      background: #eef2f7;
+      color: #4a90a4;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+    }
+
+    .controls-row {
+      display: flex;
+      gap: 16px;
+      align-items: flex-end;
+      flex-wrap: wrap;
+    }
+    .control-group { flex: 1; min-width: 200px; }
+    .control-group.small { flex: 0 0 130px; min-width: 110px; }
+    .control-group label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      color: #666;
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .control-group select,
+    .control-group input {
+      width: 100%;
+      padding: 9px 12px;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      font-size: 14px;
+      background: white;
+    }
+    #vehicleSelect { font-family: 'Consolas', 'Menlo', monospace; font-size: 12px; }
+
+    button {
+      padding: 10px 20px;
+      border: none;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    button.primary { background: #4a90a4; color: white; }
+    button.primary:hover:not(:disabled) { background: #3d7a8b; }
+    button.primary:disabled { background: #b0c4cb; cursor: not-allowed; }
+    button.secondary { background: #f0f3f7; color: #333; }
+    button.secondary:hover { background: #e2e7ee; }
+
+    .progress {
+      font-family: 'Consolas', 'Menlo', monospace;
+      font-size: 12px;
+      background: #1a1a2e;
+      color: #9eea9e;
+      padding: 12px 16px;
+      border-radius: 8px;
+      max-height: 240px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+    }
+
+    .chart-row { display: grid; grid-template-columns: 1fr 420px; gap: 20px; }
+    @media (max-width: 1200px) { .chart-row { grid-template-columns: 1fr; } }
+
+    #scatterCanvas { max-height: 600px; }
+
+    .competitor-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 600px;
+      overflow-y: auto;
+    }
+    .competitor-row {
+      display: flex;
+      gap: 10px;
+      padding: 10px;
+      background: #f5f7fa;
+      border-radius: 8px;
+      font-size: 12px;
+      cursor: pointer;
+      border: 2px solid transparent;
+      transition: all 0.1s;
+    }
+    .competitor-row:hover { background: #eef2f7; }
+    .competitor-row.hover-link {
+      background: #fff7d6;
+      border-color: #d4b840;
+    }
+    .competitor-row.selected {
+      border-color: #4a90a4;
+      background: #e8f0f3;
+    }
+    .competitor-row .letter-badge {
+      flex: 0 0 28px;
+      height: 28px;
+      background: #1a1a2e;
+      color: white;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 12px;
+      align-self: flex-start;
+    }
+    .competitor-row.selected .letter-badge { background: #4a90a4; }
+    .competitor-row .info { flex: 1; min-width: 0; }
+    .competitor-row .dealer-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .competitor-row .logo-cell {
+      flex: 0 0 50px;
+      height: 28px;
+      background: white;
+      border-radius: 3px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      border: 1px solid #eee;
+    }
+    .competitor-row .logo-cell img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
+    .competitor-row .logo-cell .placeholder {
+      width: 14px; height: 14px; border-radius: 50%;
+    }
+    .competitor-row .dealer-name {
+      flex: 1;
+      min-width: 0;
+      font-weight: 700;
+      font-size: 13px;
+      color: #1a1a2e;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .competitor-row .dealer-name .dealer-loc {
+      display: block;
+      font-weight: normal;
+      font-size: 11px;
+      color: #888;
+    }
+    .competitor-row .info .title {
+      font-size: 12px;
+      color: #444;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .competitor-row .info .stats {
+      color: #1a1a2e;
+      font-weight: 600;
+      font-size: 12px;
+      margin-top: 2px;
+    }
+    .competitor-row .info .meta {
+      color: #777;
+      font-size: 11px;
+      margin-top: 2px;
+    }
+    .competitor-row .info .badges {
+      margin-top: 6px;
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .competitor-row .info .badge {
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 3px;
+      background: #e0e7ec;
+      color: #555;
+    }
+    .competitor-row .info .badge.ours { background: #fee2e2; color: #c44; }
+    .competitor-row .info .badge.match { background: #d6f0d6; color: #2a8c2a; }
+    .competitor-row .info .badge.similar { background: #fff3d6; color: #b67d00; }
+    .competitor-row .info .badge.unknown { background: #e6ebf0; color: #5a7a8c; }
+    .competitor-row .info .badge.deal { background: #d6e4f0; color: #1a5a8c; }
+
+    .shortlist-bar {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      background: white;
+      padding: 8px 0 12px 0;
+      border-bottom: 1px solid #eee;
+      margin-bottom: 8px;
+    }
+
+    .rejected-toggle {
+      cursor: pointer;
+      color: #4a90a4;
+      font-size: 13px;
+      padding: 8px 0;
+      user-select: none;
+    }
+    .rejected-toggle::before { content: '▸ '; display: inline-block; transition: transform 0.15s; }
+    .rejected-toggle.open::before { transform: rotate(90deg); }
+    .rejected-list {
+      display: none;
+      margin-top: 12px;
+      max-height: 320px;
+      overflow-y: auto;
+      border: 1px solid #eee;
+      border-radius: 8px;
+    }
+    .rejected-list table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .rejected-list th, .rejected-list td {
+      padding: 8px 10px;
+      text-align: left;
+      border-bottom: 1px solid #f0f0f0;
+    }
+    .rejected-list th {
+      background: #fafbfc;
+      font-weight: 600;
+      color: #666;
+      position: sticky;
+      top: 0;
+    }
+    .rejected-list td a { color: #4a90a4; text-decoration: none; }
+
+    .competitor-card {
+      border: 1px solid #e8e8e8;
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 16px;
+      background: white;
+    }
+    .competitor-card .head {
+      display: flex;
+      gap: 16px;
+      margin-bottom: 14px;
+    }
+    .competitor-card .thumb {
+      flex: 0 0 220px;
+      height: 140px;
+      background: #f5f7fa;
+      border-radius: 8px;
+      overflow: hidden;
+      cursor: zoom-in;
+    }
+    .competitor-card .thumb img { width: 100%; height: 100%; object-fit: cover; }
+    .competitor-card .meta { flex: 1; }
+    .competitor-card .meta h3 { font-size: 1rem; margin-bottom: 4px; color: #1a1a2e; }
+    .competitor-card .meta .info {
+      font-size: 13px;
+      color: #666;
+      margin-bottom: 8px;
+    }
+    .competitor-card .meta .info span { margin-right: 16px; }
+    .competitor-card .meta a {
+      font-size: 12px;
+      color: #4a90a4;
+    }
+    .pros-cons { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+    @media (max-width: 900px) { .pros-cons { grid-template-columns: 1fr; } }
+    .pros-cons h4 {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 8px;
+    }
+    .pros h4 { color: #2a8c2a; }
+    .cons h4 { color: #c44; }
+    .missing h4 { color: #b67d00; }
+    .pros-cons ul { list-style: none; padding: 0; }
+    .pros-cons li {
+      font-size: 13px;
+      padding: 6px 10px;
+      margin-bottom: 4px;
+      border-radius: 6px;
+      background: #f5f7fa;
+    }
+    .competitor-card .notes {
+      margin-top: 14px;
+      padding: 10px 14px;
+      background: #fafbfc;
+      border-left: 3px solid #4a90a4;
+      font-size: 13px;
+      color: #444;
+      border-radius: 4px;
+    }
+
+    .recommendation {
+      background: linear-gradient(135deg, #fafbfc 0%, #eef4f7 100%);
+      border-left: 4px solid #4a90a4;
+      padding: 22px 26px;
+      border-radius: 12px;
+      font-size: 15px;
+      line-height: 1.7;
+      white-space: pre-wrap;
+      color: #1a1a2e;
+    }
+
+    .cost-line {
+      font-family: 'Consolas', 'Menlo', monospace;
+      font-size: 12px;
+      color: #666;
+      margin-top: 12px;
+      text-align: right;
+    }
+
+    .hidden { display: none !important; }
+    .error {
+      background: #fde8e8;
+      color: #c44;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-size: 11px;
+      font-weight: 600;
+      margin-left: 6px;
+    }
+    .pill.match { background: #e0f4e0; color: #2a8c2a; }
+    .pill.similar { background: #fff3d6; color: #b67d00; }
+    .pill.unknown { background: #eef2f7; color: #5a7a8c; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>Insights <span class="v2">V2</span></h1>
+    <div style="display: flex; align-items: center; gap: 20px;">
+      <div id="costBanner" style="font-size: 12px; color: #666; font-family: 'Consolas', monospace;" title="Total Claude API spend across every v2 run in the database (Haiku + Sonnet)">Loading costs…</div>
+      <div>
+        <a class="back-link" href="/admin.html">← v1 admin</a>
+        &nbsp; • &nbsp;
+        <a class="back-link" href="/">Chat</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="main-container">
+    <!-- Stock sync (multi-dealer) -->
+    <div class="panel">
+      <h2>Stock <span class="badge">Cognition sync</span></h2>
+      <div class="controls-row">
+        <div style="flex: 1;">
+          <div id="syncSummary" style="font-size: 13px; color: #666;">Loading inventory summary…</div>
+          <div style="font-size: 12px; color: #999; margin-top: 4px;">
+            Sync pulls from every <code>COGNITION_API_KEY*</code> set in <code>.env</code>. To add Sherwoods: stop the server, set <code>COGNITION_API_KEY_SHERWOODS</code>, restart, then click Sync below.
+          </div>
+        </div>
+        <div class="control-group small">
+          <label>&nbsp;</label>
+          <button id="syncBtn" class="primary">Sync stock</button>
+        </div>
+      </div>
+      <div id="syncProgress" class="progress hidden" style="margin-top: 12px; max-height: 160px;"></div>
+    </div>
+
+    <!-- Vehicle picker -->
+    <div class="panel">
+      <h2>Pick a vehicle</h2>
+      <div class="controls-row">
+        <div class="control-group small">
+          <label for="sourceSelect">Source</label>
+          <select id="sourceSelect"><option value="">All</option></select>
+        </div>
+        <div class="control-group">
+          <label for="vehicleSelect">Our vehicle</label>
+          <select id="vehicleSelect"><option value="">Loading…</option></select>
+        </div>
+        <div class="control-group small">
+          <label for="radiusInput">Radius (mi)</label>
+          <input id="radiusInput" type="number" value="50" min="5" max="200" />
+        </div>
+        <div class="control-group small">
+          <label for="pagesInput">AT pages</label>
+          <input id="pagesInput" type="number" value="5" min="1" max="10" />
+        </div>
+        <div class="control-group small">
+          <label>&nbsp;</label>
+          <button id="runBtn" class="primary" disabled>Run v2 Insight</button>
+        </div>
+      </div>
+      <div id="errorBox" class="error hidden" style="margin-top: 14px;"></div>
+    </div>
+
+    <!-- Stage 1: searching -->
+    <div id="stage1" class="panel hidden">
+      <h2>Searching <span class="badge">Stage 1</span></h2>
+      <div id="progressBox" class="progress">Starting…</div>
+    </div>
+
+    <!-- Stage 2: chart + competitor list -->
+    <div id="stage2" class="panel hidden">
+      <h2>Pick competitors to compare in detail <span class="badge">Stage 2</span></h2>
+      <p style="font-size: 13px; color: #666; margin-bottom: 14px;">
+        Click dots on the chart OR rows in the list to add them to your shortlist (max 6). Our vehicle is the red diamond.
+      </p>
+      <div class="chart-row">
+        <div>
+          <canvas id="scatterCanvas"></canvas>
+        </div>
+        <div class="competitor-list-wrap">
+          <div class="shortlist-bar">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <h3 style="font-size: 13px; color: #666; text-transform: uppercase; letter-spacing: 0.5px;">
+                Competitors (<span id="shortlistCount">0</span>/6 selected)
+              </h3>
+              <button id="confirmShortlistBtn" class="primary" disabled>Run deep comparison →</button>
+            </div>
+          </div>
+          <div id="competitorList" class="competitor-list"></div>
+        </div>
+      </div>
+      <div style="margin-top: 24px;">
+        <div id="rejectedToggle" class="rejected-toggle">We considered <span id="rejectedCount">0</span> more, rejected because…</div>
+        <div id="rejectedList" class="rejected-list">
+          <table>
+            <thead>
+              <tr><th>Title</th><th>£ / miles / year</th><th>Reason</th><th>Stage</th><th></th></tr>
+            </thead>
+            <tbody id="rejectedTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Stage 3: deep dive -->
+    <div id="stage3" class="panel hidden">
+      <h2>Per-competitor analysis <span class="badge">Stage 3</span></h2>
+      <div id="deepResults"></div>
+    </div>
+
+    <!-- Stage 4: recommendation -->
+    <div id="stage4" class="panel hidden">
+      <h2>Recommendation for the dealer <span class="badge">Stage 4</span></h2>
+      <div id="recommendationBox" class="recommendation"></div>
+      <div id="costSummary" class="cost-line"></div>
+    </div>
+  </div>
+
+  <script src="/admin-v2.js"></script>
+</body>
+</html>

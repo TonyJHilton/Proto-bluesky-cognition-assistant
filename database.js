@@ -451,6 +451,54 @@ function initSchema() {
     // Column already exists - ignore
   }
 
+  // v2 migration: tag dealerships with which API key they came from
+  try {
+    db.run(`ALTER TABLE dealerships ADD COLUMN api_key_source TEXT DEFAULT 'cognition'`);
+  } catch (e) {
+    // Column already exists - ignore
+  }
+
+  // v2: insight runs (one row holds the entire dealer-driven session)
+  db.run(`
+    CREATE TABLE IF NOT EXISTS insight_runs_v2 (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      stock_id TEXT NOT NULL,
+      dealership_id INTEGER,
+      status TEXT NOT NULL,
+      started_at TEXT NOT NULL,
+      chart_ready_at TEXT,
+      shortlist_submitted_at TEXT,
+      completed_at TEXT,
+      search_params TEXT,
+      accepted_competitors TEXT,
+      rejected_competitors TEXT,
+      shortlist_ids TEXT,
+      deep_results TEXT,
+      final_recommendation TEXT,
+      scraping_cost_gbp REAL DEFAULT 0,
+      ai_cost_gbp REAL DEFAULT 0,
+      total_cost_gbp REAL DEFAULT 0,
+      error_message TEXT,
+      FOREIGN KEY (dealership_id) REFERENCES dealerships(id),
+      FOREIGN KEY (stock_id) REFERENCES vehicles(stock_id)
+    )
+  `);
+
+  // v2: derivative-similarity verdict cache (mirrors feature_synonyms pattern)
+  db.run(`
+    CREATE TABLE IF NOT EXISTS derivative_similarity_cache (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      make TEXT NOT NULL,
+      model TEXT NOT NULL,
+      our_derivative TEXT NOT NULL,
+      their_derivative TEXT NOT NULL,
+      verdict TEXT NOT NULL,
+      reasoning TEXT,
+      created_at TEXT NOT NULL,
+      UNIQUE(make, model, our_derivative, their_derivative)
+    )
+  `);
+
   db.run(`
     CREATE TABLE IF NOT EXISTS feature_synonyms (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -489,6 +537,11 @@ function initSchema() {
     // Feature normalization indexes
     'CREATE INDEX IF NOT EXISTS idx_feature_synonyms_lookup ON feature_synonyms(lookup_key)',
     'CREATE INDEX IF NOT EXISTS idx_feature_terms_canonical ON feature_terms(canonical_name)',
+    // v2 indexes
+    'CREATE INDEX IF NOT EXISTS idx_insight_runs_v2_stock ON insight_runs_v2(stock_id)',
+    'CREATE INDEX IF NOT EXISTS idx_insight_runs_v2_status ON insight_runs_v2(status)',
+    'CREATE INDEX IF NOT EXISTS idx_insight_runs_v2_started ON insight_runs_v2(started_at)',
+    'CREATE INDEX IF NOT EXISTS idx_derivative_cache_lookup ON derivative_similarity_cache(make, model, our_derivative, their_derivative)',
   ];
 
   for (const idx of indexes) {
@@ -505,21 +558,22 @@ function initSchema() {
 }
 
 /**
- * Save or update a dealership with ALL fields
+ * Save or update a dealership with ALL fields.
+ * apiKeySource (v2) tags which Cognition API key the dealership was returned by.
  */
-function saveDealership(dealership) {
+function saveDealership(dealership, apiKeySource = 'cognition') {
   // Extract city from address if present
   const addressLines = dealership.address?.split('\n') || [];
   const city = addressLines.length > 1 ? addressLines[addressLines.length - 1]?.trim() : null;
-  
+
   db.run(`
     INSERT OR REPLACE INTO dealerships (
       id, name, friendly_dealer_name, friendly_location, address, postcode, city,
       phone_number, whatsapp_phone_number, email_addresses, latitude, longitude,
       dealer_grouping_name, dealer_grouping_description, region_name, region_description,
       dealership_description, dealership_video_url, departments, facilities, accessibility,
-      enquiry_types, image1_url, image2_url, image3_url, synced_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      enquiry_types, image1_url, image2_url, image3_url, synced_at, api_key_source
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, [
     dealership.id,
     dealership.name,
@@ -547,6 +601,7 @@ function saveDealership(dealership) {
     dealership.image2?.url || null,
     dealership.image3?.url || null,
     new Date().toISOString(),
+    apiKeySource || 'cognition',
   ]);
   saveDatabase();
 }
@@ -823,6 +878,12 @@ function searchVehicles(filters = {}) {
   if (filters.dealershipId) {
     query += ' AND dealership_id = ?';
     params.push(filters.dealershipId);
+  }
+
+  if (filters.apiKeySource) {
+    // v2: filter to dealerships from a particular Cognition API key
+    query += ' AND dealership_id IN (SELECT id FROM dealerships WHERE api_key_source = ?)';
+    params.push(filters.apiKeySource);
   }
 
   if (filters.manufacturer) {
@@ -1613,6 +1674,157 @@ function getAllFeatureTerms() {
   return results[0].values.map(row => ({ canonical_name: row[0], category: row[1], significance: row[2] || 'standard' }));
 }
 
+// ============================================
+// v2: insight runs CRUD
+// ============================================
+
+const RUN_JSON_FIELDS = ['search_params', 'accepted_competitors', 'rejected_competitors', 'shortlist_ids', 'deep_results'];
+
+function rowToInsightRunV2(row) {
+  if (!row) return null;
+  const out = { ...row };
+  for (const f of RUN_JSON_FIELDS) {
+    if (out[f]) {
+      try { out[f] = JSON.parse(out[f]); } catch { /* leave as string */ }
+    }
+  }
+  return out;
+}
+
+/**
+ * Create a new v2 insight run. Returns the new id.
+ */
+function createInsightRunV2({ stockId, dealershipId, status = 'searching', searchParams = null }) {
+  const now = new Date().toISOString();
+  db.run(
+    `INSERT INTO insight_runs_v2 (stock_id, dealership_id, status, started_at, search_params)
+     VALUES (?, ?, ?, ?, ?)`,
+    [stockId, dealershipId, status, now, searchParams ? JSON.stringify(searchParams) : null]
+  );
+  const idResult = db.exec('SELECT last_insert_rowid() AS id');
+  saveDatabase();
+  return idResult[0].values[0][0];
+}
+
+/**
+ * Update arbitrary fields on an insight run. JSON fields are auto-stringified.
+ */
+function updateInsightRunV2(id, fields = {}) {
+  const keys = Object.keys(fields);
+  if (!keys.length) return;
+  const sets = [];
+  const values = [];
+  for (const k of keys) {
+    sets.push(`${k} = ?`);
+    const v = fields[k];
+    if (RUN_JSON_FIELDS.includes(k) && v !== null && typeof v !== 'string') {
+      values.push(JSON.stringify(v));
+    } else {
+      values.push(v);
+    }
+  }
+  values.push(id);
+  db.run(`UPDATE insight_runs_v2 SET ${sets.join(', ')} WHERE id = ?`, values);
+  saveDatabase();
+}
+
+function getInsightRunV2(id) {
+  const results = db.exec('SELECT * FROM insight_runs_v2 WHERE id = ?', [id]);
+  if (!results.length || !results[0].values.length) return null;
+  const cols = results[0].columns;
+  const row = {};
+  results[0].values[0].forEach((v, i) => { row[cols[i]] = v; });
+  return rowToInsightRunV2(row);
+}
+
+function listInsightRunsV2({ limit = 50 } = {}) {
+  const results = db.exec(
+    `SELECT id, stock_id, dealership_id, status, started_at, completed_at, total_cost_gbp
+     FROM insight_runs_v2 ORDER BY started_at DESC LIMIT ?`,
+    [limit]
+  );
+  if (!results.length) return [];
+  const cols = results[0].columns;
+  return results[0].values.map(vals => {
+    const row = {};
+    vals.forEach((v, i) => { row[cols[i]] = v; });
+    return row;
+  });
+}
+
+// ============================================
+// v2: derivative similarity cache
+// ============================================
+
+function _normaliseDerivKey(s) {
+  return (s || '').toString().trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/**
+ * Return our own stock for a given make/model, joined with dealership info.
+ * v2 uses this to identify AT listings that are actually one of our own
+ * vehicles re-listed there: matched by price+mileage+year tolerance, not
+ * just by town overlap. Only Active vehicles are returned.
+ */
+function getOwnStockForModel(make, model) {
+  const results = db.exec(
+    `SELECT v.stock_id, v.manufacturer, v.model, v.year_of_manufacture, v.price, v.mileage,
+            v.dealership_id, d.city, d.friendly_location, d.name AS dealer_name, d.api_key_source
+     FROM vehicles v
+     LEFT JOIN dealerships d ON v.dealership_id = d.id
+     WHERE v.lifecycle_state = 'Active'
+       AND LOWER(v.manufacturer) = LOWER(?)
+       AND (LOWER(v.model) = LOWER(?) OR REPLACE(REPLACE(LOWER(v.model),'-',''),' ','') = REPLACE(REPLACE(LOWER(?),'-',''),' ',''))`,
+    [make || '', model || '', model || '']
+  );
+  if (!results.length) return [];
+  const cols = results[0].columns;
+  return results[0].values.map(vals => {
+    const row = {};
+    vals.forEach((v, i) => { row[cols[i]] = v; });
+    return row;
+  });
+}
+
+function getDerivativeVerdict(make, model, ourDerivative, theirDerivative) {
+  const results = db.exec(
+    `SELECT verdict, reasoning FROM derivative_similarity_cache
+     WHERE make = ? AND model = ? AND our_derivative = ? AND their_derivative = ?`,
+    [
+      _normaliseDerivKey(make),
+      _normaliseDerivKey(model),
+      _normaliseDerivKey(ourDerivative),
+      _normaliseDerivKey(theirDerivative),
+    ]
+  );
+  if (!results.length || !results[0].values.length) return null;
+  const [verdict, reasoning] = results[0].values[0];
+  return { verdict, reasoning };
+}
+
+function saveDerivativeVerdict(make, model, ourDerivative, theirDerivative, verdict, reasoning = null) {
+  const now = new Date().toISOString();
+  try {
+    db.run(
+      `INSERT OR IGNORE INTO derivative_similarity_cache
+       (make, model, our_derivative, their_derivative, verdict, reasoning, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        _normaliseDerivKey(make),
+        _normaliseDerivKey(model),
+        _normaliseDerivKey(ourDerivative),
+        _normaliseDerivKey(theirDerivative),
+        verdict,
+        reasoning,
+        now,
+      ]
+    );
+    saveDatabase();
+  } catch (e) {
+    // Duplicate key - ignore
+  }
+}
+
 export {
   initDatabase,
   saveDatabase,
@@ -1643,4 +1855,12 @@ export {
   saveFeatureTerm,
   saveFeatureSynonym,
   getAllFeatureTerms,
+  // v2 functions
+  createInsightRunV2,
+  updateInsightRunV2,
+  getInsightRunV2,
+  listInsightRunsV2,
+  getDerivativeVerdict,
+  saveDerivativeVerdict,
+  getOwnStockForModel,
 };
