@@ -1,0 +1,27 @@
+{
+  "_comment": "TEST set — 10 deliberately-diverse cars, NEVER used to drive fix proposals. Used only to validate that fixes don't regress on shapes the fixed set doesn't cover. Picked one from each notable body+fuel combination in the inventory.",
+  "stockIds": [
+    "254996",
+    "253579",
+    "252455",
+    "231332",
+    "245342",
+    "253509",
+    "230439",
+    "250950",
+    "237470",
+    "112484"
+  ],
+  "labels": {
+    "254996": "Volkswagen Scirocco — Coupe Petrol",
+    "253579": "Citroen e-C4 X — Saloon Electric",
+    "252455": "Peugeot 3008 — Estate Petrol Plug-In Hybrid",
+    "231332": "Citroen e-Berlingo — MPV Electric",
+    "245342": "Suzuki e Vitara — Estate Electric",
+    "253509": "Volvo XC40 — Hatchback Petrol Plug-In Hybrid",
+    "230439": "Suzuki Jimny — Panel Van Petrol",
+    "250950": "Ford Tourneo Custom — Hatchback Diesel",
+    "237470": "Citroen Relay — Tipper Diesel",
+    "112484": "Suzuki Swift — Hatchback Petrol Hybrid (Suzuki sample)"
+  }
+}

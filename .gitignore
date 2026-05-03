@@ -11,4 +11,7 @@ verify-err.log
 verify-pid.txt
 # Captured page snapshots are large + reproducible — keep the .md reports only
 verification-pending/*.json
+verification-pending/**/*.json
+# Variable set history is regenerated per overnight run
+overnight-sets/variable-history.json
 meilisearch-enterprise-windows-amd64.exe

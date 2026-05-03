@@ -24,6 +24,22 @@ if (!fs.existsSync(SCREENSHOTS_DIR)) {
   fs.mkdirSync(SCREENSHOTS_DIR, { recursive: true });
 }
 
+// Some Cognition model names don't match AT's canonical slugs. Map them at
+// the AT boundary only — Cognition data stays untouched.
+const MODEL_SLUG_OVERRIDES = {
+  Suzuki: {
+    SCROSS: 'S-Cross',          // Cognition stores "SCROSS", AT uses "S-Cross"
+  },
+  // Add others as discovered — keep the override map minimal and explicit.
+};
+
+function normaliseModelForAt(make, model) {
+  if (!make || !model) return model;
+  const makeOverrides = MODEL_SLUG_OVERRIDES[make];
+  if (!makeOverrides) return model;
+  return makeOverrides[model] || makeOverrides[model.toUpperCase()] || model;
+}
+
 // Lifted from competitor-service/autotrader.js:47-96 — pure URL builder.
 function buildSearchUrl(params, page = 1) {
   const baseUrl = 'https://www.autotrader.co.uk/car-search';
@@ -32,7 +48,11 @@ function buildSearchUrl(params, page = 1) {
   if (params.postcode) q.set('postcode', params.postcode);
   if (params.radius) q.set('radius', params.radius);
   if (params.make) q.set('make', params.make.toUpperCase());
-  if (params.model) q.set('model', params.model.toUpperCase());
+  if (params.model) {
+    // Apply any AT-specific slug override before uppercasing
+    const atModel = normaliseModelForAt(params.make, params.model);
+    q.set('model', atModel.toUpperCase());
+  }
   if (params.minPrice) q.set('price-from', params.minPrice);
   if (params.maxPrice) q.set('price-to', params.maxPrice);
   if (params.minYear) q.set('year-from', params.minYear);
@@ -640,11 +660,13 @@ async function fetchOverviewQuick(context, url) {
       // Fall back to text scrape for the rest
       const text = (document.body.innerText || '').replace(/\s+/g, ' ');
       const priceMatch = text.match(/£\s?([\d,]{3,})/);
-      // Mileage: anchor on the "Mileage" label first, then JSON-LD, then
-      // greedy regex as a last resort. EVs without a mileage row would
-      // otherwise pick up the electric "range" value in miles.
+      // Mileage: REQUIRE the "Mileage" label or JSON-LD value. The previous
+      // greedy fallback `/(\d+)\s*miles?/i` matched EV "Range 325 miles"
+      // values on nearly-new cars without a Mileage row. Better to return
+      // null than to return the wrong number — the Range/Battery numbers are
+      // never odometer readings.
       const mileageLabel = text.match(/Mileage\s*([\d,]+)\s*miles?/i);
-      const milesMatch = mileageLabel || text.match(/([\d,]{3,})\s*miles?/i);
+      const milesMatch = mileageLabel;
       const yearMatch = text.match(/\b(20\d{2})\b/);
 
       // Location is calculated below from dealerCardText (preferred) or
@@ -786,6 +808,19 @@ async function fetchOverviewQuick(context, url) {
         }
       }
 
+      // STRATEGY 6: NEW — body-text "From X" pattern WITHOUT logo anchor.
+      // Some listings (e.g. Millers Automotive Ltd) render an alternate
+      // layout with no Seller Logo image, so the dealerCardText path above
+      // never triggers. The "From <Dealer Name>" string is still in the
+      // body though. Cycle 1 audit caught 1 such case on the Peugeot Partner.
+      if (!dealer) {
+        const m = text.match(/\bFrom\s+([A-Z][A-Za-z0-9 &'.\-]{2,80}?)(?=\s+(?:\d{1,3}\s*miles?\s*away|More seller information|in\b|\(|·|•|,))/);
+        if (m) {
+          dealer = m[1].trim();
+          dealerSource = 'body-from-no-logo';
+        }
+      }
+
       // Location — prefer the dealer card's town line. AT's standard format
       // for the dealer card is:
       //   From <Dealer Name>
@@ -820,11 +855,28 @@ async function fetchOverviewQuick(context, url) {
         if (m) distance = parseInt(m[1], 10);
       }
 
-      // dealRating — body-text scan for AT's standard badge phrases.
-      // The CSS-selector approach was returning empty across 120 listings.
-      // Word boundaries are critical to avoid false positives in marketing
-      // copy (e.g. cinch's "great value" would otherwise match "great deal").
-      let dealRating = ratingTxt ? ratingTxt[1] : null;
+      // dealRating — narrow the search window to where AT actually renders
+      // the badge, NOT cinch's marketing copy elsewhere in the body.
+      // Cycle 1 audit found 3 cinch listings false-matching "Great Deal"
+      // because their description literally says "at a great value price".
+      //
+      // Strategy: AT's deal-rating badge is always near the £price and the
+      // "above/below market average" phrase. We search a narrow window
+      // ending BEFORE the "Description" heading (cinch's marketing block).
+      let dealRating = null;
+      // Truncate the body text to before the Description / About this car
+      // headings — those are dealer-controlled marketing copy and contain
+      // false positives.
+      const descIdx = text.search(/\b(Description|About this (?:car|vehicle)|Why buy)\b/i);
+      const ratingHaystack = descIdx > 100 ? text.slice(0, descIdx) : text;
+
+      // First, look for the canonical "above/below market average" phrase —
+      // this is AT's rating in plain English and is highly reliable.
+      const marketAvg = ratingHaystack.match(/(£[\d,]+ )?(above|below) market average/i);
+      if (marketAvg) dealRating = `${marketAvg[2]} market average`.toLowerCase();
+
+      // Second, check for AT's standard badge phrases ANCHORED to the
+      // narrow window only.
       if (!dealRating) {
         const badgePhrases = [
           'Great Deal', 'Good Deal', 'Fair Deal', 'High Price', 'Overpriced',
@@ -832,15 +884,11 @@ async function fetchOverviewQuick(context, url) {
         ];
         for (const phrase of badgePhrases) {
           const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          if (new RegExp(`\\b${escaped}\\b`, 'i').test(text)) {
+          if (new RegExp(`\\b${escaped}\\b`, 'i').test(ratingHaystack)) {
             dealRating = phrase;
             break;
           }
         }
-      }
-      if (!dealRating) {
-        const m = text.match(/(£[\d,]+ )?(above|below) market average/i);
-        if (m) dealRating = `${m[2]} market average`.toLowerCase();
       }
 
       return {

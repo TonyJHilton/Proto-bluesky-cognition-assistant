@@ -1,0 +1,27 @@
+{
+  "_comment": "FIXED training set — 10 cars audited every cycle to track trajectory. The first 6 are the original baseline used for direct comparison to commits a4342d7 / e784754 / e51b047. The last 4 add diversity (pickup, MPV-diesel, premium SUV, hybrid SUV).",
+  "stockIds": [
+    "253404",
+    "253372",
+    "253204",
+    "253460",
+    "254100",
+    "252512",
+    "232424",
+    "247882",
+    "223153",
+    "3419"
+  ],
+  "labels": {
+    "253404": "Peugeot Partner — Diesel Panel Van",
+    "253372": "Citroen Dispatch — Diesel Panel Van",
+    "253204": "Peugeot E-3008 — Electric Estate",
+    "253460": "Toyota Corolla — Petrol Hybrid Hatchback",
+    "254100": "Ford Transit Custom — Diesel Panel Van",
+    "252512": "Nissan Juke — Petrol Hatchback",
+    "232424": "Isuzu D-Max — Diesel Pickup",
+    "247882": "Citroen Grand C4 SpaceTourer — Diesel MPV",
+    "223153": "BMW X1 — Premium SUV",
+    "3419": "Suzuki SCROSS — Petrol Hybrid SUV"
+  }
+}
