@@ -96,8 +96,8 @@ async function startRun(stockId, options = {}) {
     console.log(`\n🚦 Step 2: pre-filtering on price/mileage/year + exact-stock exclusion...`);
     const ownStock = db.getOwnStockForModel(vehicle.manufacturer, vehicle.model);
     console.log(`   our same-model stock: ${ownStock.length} active vehicles to match against`);
-    const { kept: prefiltered, rejected: rejectedPrefilter } = prefilter(vehicle, usableListings, ownStock);
-    console.log(`   kept ${prefiltered.length}, rejected ${rejectedPrefilter.length}`);
+    const { kept: prefiltered, rejected: rejectedPrefilter, yearTolerance } = prefilter(vehicle, usableListings, ownStock);
+    console.log(`   kept ${prefiltered.length}, rejected ${rejectedPrefilter.length} (year tolerance ±${yearTolerance}y)`);
 
     // Step 3
     console.log(`\n🧠 Step 3: Haiku version-matching against "${vehicle.derivative || '?'}"...`);
@@ -325,91 +325,96 @@ function buildSearchParams(vehicle, postcode, radius) {
     make: vehicle.manufacturer,
     model: vehicle.model,
   };
-  // Wider window than v1 — pre-filter will tighten
-  if (vehicle.price) {
-    params.minPrice = Math.max(0, Math.round(vehicle.price * 0.5));
-    params.maxPrice = Math.round(vehicle.price * 2.0);
-  }
+  // No price/mileage windowing on the AT search — we want the full set of
+  // relevant vehicles regardless of price; the dealer can see them on the
+  // chart and judge themselves whether outliers are worth thinking about.
+  // Wide year window — prefilter will narrow adaptively.
   if (vehicle.year_of_manufacture) {
-    params.minYear = vehicle.year_of_manufacture - 5;
-    params.maxYear = vehicle.year_of_manufacture + 5;
+    params.minYear = vehicle.year_of_manufacture - 7;
+    params.maxYear = vehicle.year_of_manufacture + 7;
   }
   return params;
 }
 
-function prefilter(ourVehicle, listings, ownStock = []) {
-  const kept = [];
-  const rejected = [];
-  const ourMileage = ourVehicle.mileage || 0;
-  const ourPrice = ourVehicle.price || 0;
+/**
+ * Pre-filter with adaptive year window. Price and mileage are NOT filtered
+ * any more — the dealer wants to see relevant cars regardless of price (a
+ * cheaper or pricier one is still useful market context).
+ *
+ * Year tolerance starts tight (±3y), widens by +2y up to ±9y if fewer than
+ * MIN_KEPT cars survive — so we always show the dealer at least a handful of
+ * matches when they exist, without polluting common-model results with
+ * cars way outside the right age bracket.
+ */
+function prefilter(ourVehicle, listings, ownStock = [], minKept = 3) {
   const ourYear = ourVehicle.year_of_manufacture || 0;
 
+  // Step 1: own-listing exclusion runs unconditionally
+  const stockExcluded = [];
+  const restAfterOwn = [];
   for (const l of listings) {
-    // OWN-LISTING CHECK FIRST — only excludes when the AT card looks like a
-    // close match to a real row in our DB, NOT just because it's in the same town.
     const ownMatch = findMatchingOwnStock(l, ownStock);
     if (ownMatch) {
-      rejected.push({
+      stockExcluded.push({
         ...l,
         stage: 'own_listing',
         reason: `matches our own stock #${ownMatch.stock.stock_id} (${ownMatch.stock.year_of_manufacture} • £${(ownMatch.stock.price || 0).toLocaleString()} • ${(ownMatch.stock.mileage || 0).toLocaleString()}mi @ ${ownMatch.stock.city || '?'}) — ${ownMatch.reason}`,
       });
-      continue;
-    }
-
-    const reasons = [];
-
-    if (ourMileage > 0 && l.mileage) {
-      if (l.mileage > ourMileage * 2.0) {
-        reasons.push(`mileage ${l.mileage.toLocaleString()} > 2× ours (${ourMileage.toLocaleString()})`);
-      } else if (l.mileage < ourMileage * 0.3) {
-        reasons.push(`mileage ${l.mileage.toLocaleString()} < 30% of ours (${ourMileage.toLocaleString()})`);
-      }
-    }
-    if (ourPrice > 0 && l.price) {
-      if (l.price > ourPrice * 2.0) {
-        reasons.push(`price £${l.price.toLocaleString()} > 2× ours (£${ourPrice.toLocaleString()})`);
-      } else if (l.price < ourPrice * 0.4) {
-        reasons.push(`price £${l.price.toLocaleString()} < 40% of ours (£${ourPrice.toLocaleString()})`);
-      }
-    }
-    if (ourYear > 0 && l.year && Math.abs(l.year - ourYear) > 6) {
-      reasons.push(`year ${l.year} differs from ours (${ourYear}) by > 6`);
-    }
-    // Note: cards without price OR mileage are dropped at extraction time
-    // (autotrader-pw.js), so we don't need to filter them here.
-
-    if (reasons.length) {
-      rejected.push({
-        ...l,
-        stage: 'prefilter',
-        reason: reasons.join('; '),
-      });
     } else {
-      kept.push(l);
+      restAfterOwn.push(l);
     }
   }
-  return { kept, rejected };
+
+  // Step 2: adaptive year filter — start at ±3, widen by +2 until enough survive
+  const yearWindowsToTry = [3, 5, 7, 9];
+  let kept = [];
+  let yearRejected = [];
+  let usedTolerance = yearWindowsToTry[yearWindowsToTry.length - 1];
+
+  for (const tol of yearWindowsToTry) {
+    kept = [];
+    yearRejected = [];
+    for (const l of restAfterOwn) {
+      if (ourYear > 0 && l.year && Math.abs(l.year - ourYear) > tol) {
+        yearRejected.push({
+          ...l,
+          stage: 'prefilter',
+          reason: `year ${l.year} differs from ours (${ourYear}) by > ${tol} (current tolerance)`,
+        });
+      } else {
+        kept.push(l);
+      }
+    }
+    usedTolerance = tol;
+    if (kept.length >= minKept) break;
+    // Otherwise widen and re-filter the same listings — cheap, no re-scrape
+  }
+
+  return {
+    kept,
+    rejected: [...stockExcluded, ...yearRejected],
+    yearTolerance: usedTolerance,
+  };
 }
 
 /**
  * Look for a row in our own stock that closely matches an AT listing on
- * price + mileage + year. Town match strengthens confidence but isn't
- * required: if all three numeric fields match within tight tolerances, it's
- * effectively the same vehicle re-listed on AT.
+ * price + mileage + year + town + headline. Headline match (does the AT
+ * listing title contain our derivative tokens?) is the strongest signal —
+ * two unrelated cars sharing the other four AND the same headline is
+ * vanishingly unlikely.
  *
  * Tolerances:
- *   price:   ±£250 OR ±0.5%, whichever is larger
- *   mileage: ±300 OR ±2%, whichever is larger
- *   year:    exact match
- *
- * Town match (when both sides have a town) is required — if the AT listing
- * has a town and it doesn't match the dealership city, we let it through
- * even if price+mileage+year happen to align (could be a genuine twin).
+ *   price:    ±£250 OR ±0.5%, whichever is larger
+ *   mileage:  ±300 OR ±2%, whichever is larger
+ *   year:     exact match
+ *   town:     case-insensitive match (only enforced if both sides have a town)
+ *   headline: ≥70% of our derivative's distinctive tokens appear in the AT title
  */
 function findMatchingOwnStock(listing, ownStock) {
   if (!listing.price || !listing.mileage || !listing.year) return null;
   const listingTown = (listing.location || '').trim().toLowerCase();
+  const listingTitleLower = (listing.title || '').toLowerCase();
 
   for (const stock of ownStock) {
     if (!stock.price || !stock.mileage || !stock.year_of_manufacture) continue;
@@ -421,17 +426,28 @@ function findMatchingOwnStock(listing, ownStock) {
     const milesTol = Math.max(300, stock.mileage * 0.02);
     if (Math.abs(stock.mileage - listing.mileage) > milesTol) continue;
 
-    // If both sides have a town, they must match — guards against twin
-    // vehicles at unrelated dealers in different towns coincidentally
-    // matching on the numbers.
     const stockTown = (stock.city || stock.friendly_location || '').trim().toLowerCase();
     if (listingTown && stockTown && listingTown !== stockTown) continue;
 
+    // Headline / derivative match — without this, two coincidentally-matching
+    // cars at the same town would falsely match. With it, the chance of a
+    // false positive is essentially nil.
+    const ourDerivClean = trimToTrimWords(stock.derivative || '');
+    const tokens = ourDerivClean
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((t) => t.length > 1);
+    if (!tokens.length) continue; // can't safely confirm — let it through
+    const matchedTokens = tokens.filter((t) => listingTitleLower.includes(t));
+    if (matchedTokens.length / tokens.length < 0.7) continue;
+
+    const townPhrase = listingTown && stockTown ? ', same town' : '';
     return {
       stock,
-      reason: listingTown && stockTown
-        ? `same year, price within £${Math.round(Math.abs(stock.price - listing.price))}, mileage within ${Math.abs(stock.mileage - listing.mileage)}mi, same town`
-        : `same year, price within £${Math.round(Math.abs(stock.price - listing.price))}, mileage within ${Math.abs(stock.mileage - listing.mileage)}mi`,
+      reason:
+        `same year, price within £${Math.round(Math.abs(stock.price - listing.price))}, ` +
+        `mileage within ${Math.abs(stock.mileage - listing.mileage)}mi${townPhrase}, ` +
+        `headline contains ${matchedTokens.length}/${tokens.length} of our derivative tokens`,
     };
   }
   return null;

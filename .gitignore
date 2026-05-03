@@ -5,4 +5,10 @@ data.ms/
 dumps/
 public/screenshots/
 public/screenshots-v2/
+# verification harness noise (the report itself can be committed if useful)
+verify.log
+verify-err.log
+verify-pid.txt
+# Captured page snapshots are large + reproducible — keep the .md reports only
+verification-pending/*.json
 meilisearch-enterprise-windows-amd64.exe

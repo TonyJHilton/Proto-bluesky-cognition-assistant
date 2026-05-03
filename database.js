@@ -1768,7 +1768,7 @@ function _normaliseDerivKey(s) {
  */
 function getOwnStockForModel(make, model) {
   const results = db.exec(
-    `SELECT v.stock_id, v.manufacturer, v.model, v.year_of_manufacture, v.price, v.mileage,
+    `SELECT v.stock_id, v.manufacturer, v.model, v.derivative, v.year_of_manufacture, v.price, v.mileage,
             v.dealership_id, d.city, d.friendly_location, d.name AS dealer_name, d.api_key_source
      FROM vehicles v
      LEFT JOIN dealerships d ON v.dealership_id = d.id
