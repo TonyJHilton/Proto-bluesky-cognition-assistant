@@ -682,9 +682,16 @@ async function fetchOverviewQuick(context, url) {
       const fuelLabel = text.match(/Fuel\s*type\s*([A-Za-z\- ]+?)(?=\s+(?:Mileage|Engine|Body|Transmission|Gearbox|Owners?|Doors|Seats|Service|MOT|Manufactured|Registration|Reg|Year|Insurance|Tax|Emissions|CO2|Range|Battery|$))/i);
       const transLabel = text.match(/(?:Gearbox|Transmission)\s*([A-Za-z\- ]+?)(?=\s+(?:Mileage|Engine|Body|Fuel|Owners?|Doors|Seats|Service|MOT|Manufactured|Registration|Reg|Year|Insurance|Tax|Emissions|CO2|Range|Battery|$))/i);
       // Conservative final fallback: only match if the value appears as a
-      // standalone word with no qualifier (e.g. "Petrol" by itself, not
-      // "Electric Windows").
-      const fuelTxt = fuelLabel || text.match(/(?<![A-Za-z])(Petrol Hybrid|Plug-?in Hybrid|Petrol|Diesel|Electric|Hybrid|PHEV|MHEV)(?!\s+(?:Windows?|Mirrors?|Seats?|Folding|Adjust|Heating|Steering|Sunroof|Tailgate|Boot|Pack))/i);
+      // standalone word with no feature-description qualifier. The negative
+      // lookahead has been expanded after Cycle 2 found Suzuki Jimny listings
+      // mis-classed as "Electric" because of "electric heated mirrors" /
+      // "electric folding wing mirrors" (the previous lookahead missed
+      // "heated" and "folding" being preceded by another word).
+      // Strategy: require that the matched fuel word is followed by EITHER
+      // end-of-line/punctuation OR a clear non-feature word (year, transmission, etc.)
+      const fuelTxt = fuelLabel || text.match(
+        /(?<![A-Za-z])(Petrol Hybrid|Plug-?in Hybrid|Diesel Hybrid|Petrol|Diesel|Electric|Hybrid|PHEV|MHEV)(?=\s*(?:[.,;:]|$|\n|Mileage|Engine|Transmission|Gearbox|Year|Reg(?:istration)?|\d{4}|£|miles?|owner))/i
+      );
       const transTxt = transLabel || text.match(/(?<![A-Za-z])(Manual|Automatic|Auto|CVT|Semi-?Auto|DSG)(?!\s+(?:gearbox|emergency|braking|stop))/i);
       const bhpTxt = text.match(/(\d{2,4})\s*BHP/i) || text.match(/(\d{2,4})\s*ps\b/i);
       // Engine size MUST have an L/litre suffix to avoid matching "4.9 stars"
@@ -808,26 +815,26 @@ async function fetchOverviewQuick(context, url) {
         }
       }
 
-      // STRATEGY 6: NEW — body-text "From X" pattern WITHOUT logo anchor.
+      // PRIVATE SELLER detection — runs BEFORE the body-from-no-logo
+      // strategy, because that strategy may match misleading "From <Town>"
+      // patterns on private listings and emit the town as the dealer name.
+      // Cycle 2 audits found this on Isuzu D-Max #14 (got "Darlington"),
+      // Ford Grand Tourneo Connect #6 ("Newcastle Upon Tyne"), and others.
+      if (!dealer && /\bPrivate\s+seller\b/i.test(text)) {
+        dealer = 'Private seller';
+        dealerSource = 'private-seller';
+      }
+
+      // STRATEGY 6: body-text "From X" pattern WITHOUT logo anchor.
       // Some listings (e.g. Millers Automotive Ltd) render an alternate
-      // layout with no Seller Logo image, so the dealerCardText path above
-      // never triggers. The "From <Dealer Name>" string is still in the
-      // body though. Cycle 1 audit caught 1 such case on the Peugeot Partner.
+      // layout with no Seller Logo image. The "From <Dealer Name>" string
+      // is still in the body. Runs AFTER private-seller detection.
       if (!dealer) {
         const m = text.match(/\bFrom\s+([A-Z][A-Za-z0-9 &'.\-]{2,80}?)(?=\s+(?:\d{1,3}\s*miles?\s*away|More seller information|in\b|\(|·|•|,))/);
         if (m) {
           dealer = m[1].trim();
           dealerSource = 'body-from-no-logo';
         }
-      }
-
-      // PRIVATE SELLER detection — if no dealer found AND page mentions
-      // "Private seller", record it as such instead of falling through to
-      // a town name (Tourneo Custom audit found Strategy fallbacks were
-      // returning "Consett" — the location — as the dealer name).
-      if (!dealer && /\bPrivate\s+seller\b/i.test(text)) {
-        dealer = 'Private seller';
-        dealerSource = 'private-seller';
       }
 
       // Location — prefer the dealer card's town line. AT's standard format
@@ -855,13 +862,26 @@ async function fetchOverviewQuick(context, url) {
         if (m) location = m[1].trim().replace(/\s+/g, ' ');
       }
 
-      // Distance — pull from dealerCardText "X miles away" line. The
-      // detail page reliably carries this even when the search-results
-      // card omits it (national-stock dealers, "Home Delivery Available").
+      // Distance — pull from dealerCardText. Match a STANDALONE LINE that
+      // looks like "<N> miles away" (anchored to line boundaries) rather
+      // than a free-form regex which can grab unrelated digit+miles
+      // collisions (Cycle 2 audit found D-Max #9 / #12 returning 7 instead
+      // of 56 because the regex hit something earlier in the card).
       let distance = null;
       if (dealerCardText) {
-        const m = dealerCardText.match(/(\d+)\s*miles?\s*away/i);
-        if (m) distance = parseInt(m[1], 10);
+        const lines = dealerCardText.split('\n').map((s) => s.trim()).filter(Boolean);
+        for (const line of lines) {
+          const m = line.match(/^(\d{1,4})\s*miles?\s*away$/i);
+          if (m) {
+            distance = parseInt(m[1], 10);
+            break;
+          }
+        }
+        // Loose fallback if no standalone line matched
+        if (distance == null) {
+          const m = dealerCardText.match(/(\d{1,4})\s*miles?\s*away/i);
+          if (m) distance = parseInt(m[1], 10);
+        }
       }
 
       // dealRating — narrow the search window to where AT actually renders
