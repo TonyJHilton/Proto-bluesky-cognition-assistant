@@ -44,6 +44,26 @@
 - The "seller star rating" field (Citroen Dispatch finding) — design question, not a fix. Defer to user discussion.
 - Re-running 6 unfinished agents — would just re-hit rate limit; better to wait for replenishment
 
-**Test set validation**: deferred to after rate limit replenishes (~22:10 UTC).
+**Test set validation** (3 diverse cars: Suzuki e Vitara EV, Peugeot 3008 PHEV, Ford Tourneo Custom diesel):
+
+- ✅ Cinch dealRating fix: 10/10 cinch listings on Peugeot 3008 now correct (zero "great deal" false positives)
+- ✅ Diesel fuel: 22/22 on Tourneo Custom (was 70% wrong in v1)
+- ✅ Cross-make leakage: 0 across all 3 test cars
+- ✅ PHEV fuel correctly extracted as "Petrol Plug-in Hybrid"
+- ⚠️ **REGRESSION discovered**: my dealRating fix searches for "above/below market average" FIRST — but AT shows BOTH the £-delta phrase AND the badge ("Great price") on the same page. So I was capturing the £-delta phrase and missing the canonical badge. ~44% of Peugeot 3008 listings affected.
+- ⚠️ Title regression: 1 EV listing where `pageCapture.h1` is null caused fallback to year+colour+make+model (no derivative)
+- 🆕 NEW bug: private-seller listings get dealer=town-name (e.g. "Consett") because Strategy fallbacks pick up the location
+- 🆕 NEW bug: AT seller star ratings ("4.9", "4.6") — distinct from the price-indicator badge — never extracted (only Citroen Dispatch flagged this; needs design discussion)
+
+**Cycle 1 follow-up fixes** (commit pending):
+1. Reverse dealRating order — badge phrases FIRST, market-avg only as fallback
+2. Detect "Private seller" page wording — set dealer to literal "Private seller" rather than town
+
+Deferred for cycle 2:
+- H1=null title fallback (scan body for model name + next line)
+- bhp from title/body fallback regex
+- Citroen Dispatch seller-star-rating field design
+
+
 
 

@@ -821,6 +821,15 @@ async function fetchOverviewQuick(context, url) {
         }
       }
 
+      // PRIVATE SELLER detection — if no dealer found AND page mentions
+      // "Private seller", record it as such instead of falling through to
+      // a town name (Tourneo Custom audit found Strategy fallbacks were
+      // returning "Consett" — the location — as the dealer name).
+      if (!dealer && /\bPrivate\s+seller\b/i.test(text)) {
+        dealer = 'Private seller';
+        dealerSource = 'private-seller';
+      }
+
       // Location — prefer the dealer card's town line. AT's standard format
       // for the dealer card is:
       //   From <Dealer Name>
@@ -866,29 +875,32 @@ async function fetchOverviewQuick(context, url) {
       let dealRating = null;
       // Truncate the body text to before the Description / About this car
       // headings — those are dealer-controlled marketing copy and contain
-      // false positives.
+      // false positives (e.g. cinch's "great value price").
       const descIdx = text.search(/\b(Description|About this (?:car|vehicle)|Why buy)\b/i);
       const ratingHaystack = descIdx > 100 ? text.slice(0, descIdx) : text;
 
-      // First, look for the canonical "above/below market average" phrase —
-      // this is AT's rating in plain English and is highly reliable.
-      const marketAvg = ratingHaystack.match(/(£[\d,]+ )?(above|below) market average/i);
-      if (marketAvg) dealRating = `${marketAvg[2]} market average`.toLowerCase();
-
-      // Second, check for AT's standard badge phrases ANCHORED to the
-      // narrow window only.
-      if (!dealRating) {
-        const badgePhrases = [
-          'Great Deal', 'Good Deal', 'Fair Deal', 'High Price', 'Overpriced',
-          'Lower price', 'Higher price', 'Great price', 'Good price', 'Fair price',
-        ];
-        for (const phrase of badgePhrases) {
-          const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          if (new RegExp(`\\b${escaped}\\b`, 'i').test(ratingHaystack)) {
-            dealRating = phrase;
-            break;
-          }
+      // BADGE PHRASES FIRST — AT shows both the £ delta ("£707 below market
+      // average") AND the badge ("Great price") on the SAME page; the badge
+      // is the canonical rating. Cycle 1 audit found that searching for the
+      // £-delta phrase first caused a regression where we captured "below
+      // market average" instead of the badge "Good price".
+      const badgePhrases = [
+        'Great Deal', 'Good Deal', 'Fair Deal', 'High Price', 'Overpriced',
+        'Lower price', 'Higher price', 'Great price', 'Good price', 'Fair price',
+      ];
+      for (const phrase of badgePhrases) {
+        const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (new RegExp(`\\b${escaped}\\b`, 'i').test(ratingHaystack)) {
+          dealRating = phrase;
+          break;
         }
+      }
+
+      // FALLBACK: if no canonical badge text was found, the page might
+      // only show the £-delta phrase. Use it as a coarser signal.
+      if (!dealRating) {
+        const marketAvg = ratingHaystack.match(/(£[\d,]+ )?(above|below) market average/i);
+        if (marketAvg) dealRating = `${marketAvg[2]} market average`.toLowerCase();
       }
 
       return {
