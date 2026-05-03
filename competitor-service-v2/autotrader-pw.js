@@ -853,12 +853,14 @@ async function fetchOverviewQuick(context, url) {
       }
 
       // STRATEGY 6: body-text "From X" pattern WITHOUT logo anchor.
-      // Tightened in cycle 2: terminator now also covers "No recent reviews"
-      // and "Reviews" so the extractor doesn't capture them as part of the
-      // dealer name (Vauxhall Astra audit found "Evans Halshaw Stellantis
-      // No recent reviews" being captured as one big dealer string).
+      // Cycle 2 final fix: terminator now also matches run-together text
+      // like "CroxdaleVan CentreDurham15 miles away" (no whitespace
+      // before the town/distance) by recognising the camelCase boundary
+      // `[A-Z][a-z]+\d` (e.g. "Durham15"). Two test cars surfaced this:
+      // Citroen e-Berlingo #8 ("Croxdale Van Centre") and Citroen e-C4 X
+      // #2 ("cinch Superstore Derby").
       if (!dealer) {
-        const m = text.match(/\bFrom\s+([A-Z][A-Za-z0-9 &'.\-]{2,80}?)(?=\s+(?:\d{1,3}\s*miles?\s*away|More seller information|No recent reviews|Reviews|in\b|\(|·|•|,))/);
+        const m = text.match(/\bFrom\s+([A-Z][A-Za-z0-9 &'.\-]{2,80}?)(?=[A-Z][a-z]+\d|\s+(?:\d{1,3}\s*miles?\s*away|More seller information|No recent reviews|Reviews|in\b|\(|·|•|,))/);
         if (m) {
           dealer = m[1].trim();
           dealerSource = 'body-from-no-logo';
