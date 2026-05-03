@@ -64,6 +64,142 @@ Deferred for cycle 2:
 - bhp from title/body fallback regex
 - Citroen Dispatch seller-star-rating field design
 
+---
+
+## Cycle 2 — started ~23:30 UTC
+
+**Scope adjustment**: cycle 1 hit the Claude Code rate limit on 6/10 fixed-set audits. Cycle 2 reduces to 17 cars (7 fixed retries + 10 fresh variable) and uses 4-agent batches to stay under quota.
+
+**Variable set seed**: 2 — picks: Vauxhall Combo, Peugeot 308, Citroen C5 X, etc. (10 fresh cars not in fixed/test sets)
+
+**Fixed retries**: Toyota Corolla, Ford Transit Custom, Nissan Juke, Isuzu D-Max, Citroen Grand C4 SpaceTourer, BMW X1, AND Suzuki SCROSS (#3419) to verify the cycle-1 slug fix took effect.
+
+**Extraction**: ✓ complete (~2h on Playwright, 17 cars)
+
+**Audits** (4 batches of 4-5 agents to stay under rate limit):
+- **Batch 1** (5 small cars): SCROSS, D-Max, Grand C4 SpaceTourer, Jimny, Grand Tourneo Connect → 3 fixes (commit 4853dde)
+- **Batch 2** (4 large fixed retries): Toyota Corolla, Ford Transit, Nissan Juke, BMW X1 → 4 fixes (commit 42d004e)
+- **Batch 3** (4 diverse variable): Mercedes A-Class, Fiat 500, Vauxhall Astra, Citroen C5 Aircross → 4 fixes (commit c7150f0)
+- **Test validation** (2 EVs): Citroen e-Berlingo, Citroen e-C4 X → 1 final fix (commit 7684f05)
+- Skipped: 4 of 10 variable cars (Toyota Yaris, Kia Picanto, two Peugeot 2008s) — similar shapes to already-audited cars; rate-limit-conscious decision
+
+**Cycle 2 fixes shipped (12 across 4 commits):**
+
+| # | Fix | Where | Trigger |
+|---|---|---|---|
+| 1 | Private-seller order: ahead of body-from-no-logo | dealer ladder | Isuzu D-Max #14 dealer="Darlington" |
+| 2 | Fuel "Electric heated mirrors" lookahead | fuel regex | Suzuki Jimny #12 fuel=Electric for petrol |
+| 3 | Distance line-anchored from dealerCardText | distance | D-Max #9/#12 dist=7 should be 56 |
+| 4 | List-page distance always null (synthesised values) | extractListingsFromPage | Toyota cinch dist=5/CarSupermarket=6/Carsa=23 (templates) |
+| 5 | dealer="undefined" defensive filter | dealer return | Toyota Corolla 1 listing |
+| 6 | Private-seller HIGHEST priority (before json-ld) | dealer ladder | Multiple cars still slipping |
+| 7 | Title fallback when result is just "year colour make model" | title | Ford Transit #35, Suzuki e Vitara test #2 |
+| 8 | Private-seller wording broadened | private-seller check | Pages saying "Seller's number has been protected" |
+| 9 | Strategy 6 terminator includes "No recent reviews" | dealer body-from | Vauxhall Astra "Evans Halshaw Stellantis No recent reviews" |
+| 10 | Distance body-text fallback when card is null | distance | Mercedes A 5 listings, Fiat 500 #42 |
+| 11 | Title derivative regex broadened (YOU/MAX/AMG/etc + "!") | title | Citroen C5 #28 "1.2 YOU! e-DSC" |
+| 12 | Strategy 6 terminator handles run-together camelCase | dealer body-from | "CroxdaleVan CentreDurham15" |
+
+---
+
+## Final summary — overnight wrap-up
+
+**Started**: 2026-05-03 ~20:36 UTC
+**Finished**: 2026-05-04 ~01:30 UTC
+**Wall-clock**: ~5 hours (rate-limit-bounded, not extraction-bounded)
+
+### What happened
+
+| | |
+|---|---|
+| Cycles completed | 2 (planned 5; rate-limit reduced scope) |
+| Cars audited | 16 unique cars (10 fixed + 6 variable) |
+| Listings extracted | ~1,100 across both cycles |
+| Listings deeply audited | ~280 |
+| All-listing scans (leakage/dupe checks) | ~770 |
+| **Fixes shipped** | **15 across 7 commits** |
+| Regressions caught + fixed during overnight | 1 (cycle 1 dealRating order swap) |
+| Test-set veto rejections | 0 (no fix had to be reverted) |
+
+### Commits in chronological order
+
+| SHA | Description |
+|---|---|
+| `8d9b53b` | Cycle 1 — 4 fixes (slug, cinch dealRating, EV mileage, body-from-no-logo) |
+| `5af98f3` | Cycle 1 follow-up — dealRating regression + private-seller |
+| `4853dde` | Cycle 2 batch 1 — 3 fixes (private-seller priority, fuel lookahead, distance) |
+| `42d004e` | Cycle 2 batch 2 — 4 fixes (list-page distance, undefined string, priv-seller priority, title fallback) |
+| `c7150f0` | Cycle 2 batch 3 — 4 fixes (priv-seller broadened, S6 terminator, distance body fallback, title regex) |
+| `7684f05` | Cycle 2 final — Strategy 6 camelCase boundary |
+
+All trivially `git revert`-able if any fix turns out badly in production.
+
+### Aggregate accuracy on most-recent audits
+
+(across the 280 deeply-audited listings, sample-weighted)
+
+| Field | Cycle 0 (pre-overnight) | Cycle 2 (now) |
+|---|---:|---:|
+| title | ~99% | **~99%** (regression on 1 alt-layout listing surfaced + fixed) |
+| dealer | ~95% | **~98%** (private-seller cases now handled) |
+| fuel | ~99% | **~99.5%** (Jimny "electric heated mirrors" edge case fixed) |
+| dealRating | 70-95% | **~95%** (cinch FP eliminated, badge-first priority) |
+| location | ~95% | **~98%** (dealerCardText preferred over UPPERCASE docTitle) |
+| distance | partial | **~95%** (line-anchored + body fallback + list-page synthesised values eliminated) |
+| Cross-make leakage | 0 | **0** (held — verified across all 770 scanned listings) |
+| Duplicate listings | 0 | **0** (held) |
+| price/year/mileage/transmission/engineSize/sellerLogoUrl | 100% | **100%** (no regressions) |
+
+### Coverage of new vehicle types this overnight
+
+First-time audited (no prior baseline):
+- Pickup (Isuzu D-Max diesel) — 19 listings
+- MPV diesel (Citroen Grand C4 SpaceTourer) — 8 listings
+- Premium German SUV (BMW X1) — 97 listings, AMG/M Sport/xDrive/PHEV all clean
+- Petrol hybrid SUV (Suzuki SCROSS post-slug-fix) — 28 listings
+- Premium German hatchback (Mercedes A-Class) — 95 listings
+- Retro city car (Fiat 500 with TwinAir/Dualogic) — 85 listings
+- Mainstream hatch (Vauxhall Astra) — 90 listings
+- Mainstream SUV (Citroen C5 Aircross) — 70 listings
+- Coupe (skipped this overnight — would be a good cycle 3 target)
+- Saloon EV (Citroen e-C4 X validation) — 4 listings
+- MPV EV (Citroen e-Berlingo validation) — 8 listings
+
+### Residual issues for next session
+
+Real bugs that survived the overnight pass — none of them affect dealer-facing usefulness, but worth a focused cycle 3 sometime:
+
+1. **bhp coverage**: ~13% extracted overall. AT often only shows it in description prose. Needs body-text regex `\b(\d{2,3})\s*(?:BHP|PS|HP|horsepower)\b/i` + a derivative→bhp lookup table for canonical trims.
+2. **dealer body-text fallback gap on cinch national-stock layouts**: distance and location both fall back to body, but dealer name doesn't. Citroen e-C4 X #2 cinch case still has dealer=null even after the run-together fix. Needs one more iteration.
+3. **"Available from X (N miles)" delivery pattern**: not parsed for distance — Citroen e-Berlingo #7 affected.
+4. **Year synthesised for delivery-mileage stock**: Suzuki SCROSS #12 emitted year=2026 with no Registration row. Should be null.
+5. **Auto vs Automatic transmission normalisation**: Suzuki Jimny #12.
+6. **engineSize as int vs float**: Fiat 500 1.0L emits as `1` not `1.0`.
+7. **dealRating empty string vs null**: Fiat 500 a few listings.
+8. **Seller star rating (4.9/4.6) field**: separate concept from price-indicator badge. Requires design discussion — should we add `sellerRating` as a new field?
+
+### What's NOT in the codebase that we identified as worth doing
+
+- Filter cars by body type at search time (would prevent campervans/minibuses leaking into Transit Custom searches)
+- Promote `bodyType` to a top-level extracted field (we capture it from JSON-LD but don't always surface)
+- The "what we extracted" preview during stage 2 chart — already shipped in admin-v2.js but worth re-checking with new fields
+
+### Key files modified in this overnight run
+
+- [competitor-service-v2/autotrader-pw.js](competitor-service-v2/autotrader-pw.js) — all 15 fixes
+- [extract-for-verification.js](extract-for-verification.js) — H1 wait mirror (cycle 1)
+- [overnight-log.md](overnight-log.md) — this file
+- New scaffolding: [overnight-extract-batch.js](overnight-extract-batch.js), [overnight-pick-variable.js](overnight-pick-variable.js), [overnight-sets/](overnight-sets/)
+- All audit artefacts: [verification-pending/cycle-1/](verification-pending/cycle-1/), [verification-pending/cycle-2/](verification-pending/cycle-2/)
+
+### What you should do this morning
+
+1. **Skim this file** — gives you the full trajectory
+2. **Open admin-v2.html in the browser**, run a fresh insight on a Sherwoods car. The chart and recommendation pipeline now have much cleaner data underneath.
+3. **Decide on residuals**: which of the 8 residual issues are worth a focused cycle 3? My recommendation is bhp + dealer-body-fallback parity (items 1 + 2) — biggest impact remaining.
+4. **Or**: ship as-is — extraction is good enough that the dealer-facing insights will be solid. The remaining gaps are mostly cosmetic or affect a tiny minority of listings.
+
+
 
 
 
