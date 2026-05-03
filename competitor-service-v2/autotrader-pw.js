@@ -183,11 +183,14 @@ async function searchListPage(params, { maxPages = 5, onProgress = () => {} } = 
     await browser.close().catch(() => {});
   }
 
-  // Dedup by URL across pages
+  // Dedup by listingId across pages — using URL as the key didn't work
+  // because the same listing on a later page carries a different
+  // `journey=PROMOTED_LISTING_JOURNEY` query param. listingId is the
+  // canonical identifier extracted from the /car-details/<N> path.
   const seen = new Set();
   const unique = [];
   for (const l of listings) {
-    const key = l.url || JSON.stringify([l.title, l.price, l.mileage]);
+    const key = l.listingId || l.url || JSON.stringify([l.title, l.price, l.mileage]);
     if (seen.has(key)) continue;
     seen.add(key);
     unique.push(l);
@@ -213,6 +216,10 @@ async function extractListingsFromPage(page) {
     for (const a of anchors) {
       const href = a.getAttribute('href');
       if (!href) continue;
+      // Filter AT's "you may also like" cross-make recommendations — they're
+      // a different make/model than the search target and pollute every
+      // result set by ~9%.
+      if (href.includes('journey=YOU_MAY_ALSO_LIKE_JOURNEY')) continue;
       const url = href.startsWith('http') ? href : `https://www.autotrader.co.uk${href}`;
 
       // Strip query/hash for dedup key
@@ -221,7 +228,7 @@ async function extractListingsFromPage(page) {
       if (seen.has(listingId)) continue;
       seen.add(listingId);
 
-      // Find the card container
+      // Find the card container — preferring li > article > section > div.
       let card = a.closest('li') || a.closest('article') || a.closest('section') || a.closest('div');
       let walked = 0;
       while (card && card.innerText && card.innerText.length < 60 && walked < 4) {
@@ -229,6 +236,23 @@ async function extractListingsFromPage(page) {
         walked++;
       }
       if (!card) continue;
+
+      // GUARD: if the chosen container holds MORE than one car-details
+      // anchor, it's a wrapper around multiple listings — and our regexes
+      // would pick up text/distance from a neighbour ("distance contamination"
+      // bug from the verification audit). Walk back down to the most specific
+      // ancestor of `a` that contains only this anchor.
+      if (card.querySelectorAll('a[href*="/car-details/"]').length > 1) {
+        let narrower = a.parentElement;
+        while (narrower && narrower !== card) {
+          if (narrower.querySelectorAll('a[href*="/car-details/"]').length === 1
+              && (narrower.innerText || '').length >= 30) {
+            card = narrower;
+            break;
+          }
+          narrower = narrower.parentElement;
+        }
+      }
 
       const text = (card.innerText || '').replace(/\s+/g, ' ').trim();
       if (text.length < 30) continue;
@@ -252,10 +276,12 @@ async function extractListingsFromPage(page) {
         || text.match(/\b(20\d{2})\b/);
       const year = yearMatch ? parseInt(yearMatch[1], 10) : null;
 
-      // Cheap heuristics for fuel + transmission
-      const lower = text.toLowerCase();
-      const fuel = ['petrol', 'diesel', 'electric', 'hybrid', 'plug-in hybrid'].find((f) => lower.includes(f)) || null;
-      const trans = ['manual', 'automatic'].find((t) => lower.includes(t)) || null;
+      // Fuel and transmission are NOT extracted from list cards — the naive
+      // substring scan was matching "Electric Windows" / "Manual gearbox"
+      // descriptions and producing 60-90% wrong values per the verification
+      // audit. Every listing is detail-visited (recovery + enrichment) so
+      // these fields are filled from the AT Overview block downstream.
+      const fuel = null;
 
       // Distance / location — AT cards typically show "Townname (N miles)"
       let location = null;
@@ -279,7 +305,6 @@ async function extractListingsFromPage(page) {
         mileage,
         year,
         fuel,
-        trans,
         location,
         distance,
         rawTextSnippet: text.slice(0, 240),
@@ -422,6 +447,7 @@ function mergeEnrichment(target, data) {
   if (!target.mileage && data.mileage) target.mileage = data.mileage;
   if (!target.year && data.year) target.year = data.year;
   if (!target.location && data.location) target.location = data.location;
+  if (!target.distance && data.distance) target.distance = data.distance;
 
   // Title: prefer the recovered one when it's longer/more specific.
   if (data.title && (!target.title || data.title.length > target.title.length + 5)) {
@@ -493,18 +519,21 @@ async function fetchOverviewQuick(context, url) {
     page = await context.newPage();
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 });
     await dismissCookieBanner(page);
+    // Wait for the H1 to actually render — without this, on busy AT searches
+    // the first ~5 listings on each page can return before hydration and
+    // produce title="Auto Trader UK..." with everything else null.
+    await page.waitForSelector('h1', { timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(900);
 
     return await page.evaluate(() => {
-      // Title — pick the LONGEST meaningful candidate. AT's H1 is often just
-      // "2025 Suzuki Vitara" (year/make/model, no trim) but document.title
-      // and og:title usually have the full derivative.
-      const candidates = [];
-      const h1 = document.querySelector('h1');
-      if (h1) candidates.push((h1.innerText || '').trim());
-      const og = document.querySelector('meta[property="og:title"]');
-      if (og) candidates.push((og.getAttribute('content') || '').trim());
-      candidates.push((document.title || '').trim());
+      // Title — AT's H1 is often just "2023 White Peugeot Partner"
+      // (year/colour/make/model, NO derivative). The actual full trim
+      // ("1.5 BLUEHDI 100 BHP LONG PROFESSIONAL PREMIUM") sits in a sibling
+      // element directly under the H1. So: take H1, then look for the
+      // immediately-following <p>/<span>/<h2> with derivative-like content
+      // and concatenate.
+      const h1El = document.querySelector('h1');
+      const h1Text = (h1El?.innerText || '').trim();
 
       const cleanTitle = (s) => {
         if (!s) return '';
@@ -515,6 +544,52 @@ async function fetchOverviewQuick(context, url) {
           .replace(/^New\s+/i, '')
           .trim();
       };
+
+      // Look for a derivative line near the H1.
+      // Strategy A: walk H1's next siblings (and its parent's next children)
+      // looking for short text that has trim hallmarks (engine size, slashes,
+      // BHP, etc.) but is NOT a sentence (no full stops) and NOT just price.
+      const looksLikeDerivative = (s) => {
+        if (!s || s.length < 4 || s.length > 160) return false;
+        if (/^£/.test(s)) return false;            // price, skip
+        if (/[.!?]\s/.test(s)) return false;       // sentence, skip
+        // Has trim-y signals: engine size, BHP, doors, "Euro", trim words, etc.
+        return /\b(\d\.\d|BHP|ps|kW|kWh|\d+dr|Euro \d|Auto|Manual|HDi|TDi|TDCi|TSI|TFSI|MHEV|PHEV|Hybrid|GTI|GT|Sport|Edition|Premium|Luxury|S Line|M Sport|Titanium|Zetec|ST-Line|N-Line|Allure|Active)\b/i.test(s);
+      };
+
+      let derivativeLine = '';
+      if (h1El) {
+        // Walk forward from the H1 through siblings of itself and parent
+        const candidates = [];
+        let n = h1El.nextElementSibling;
+        for (let i = 0; i < 4 && n; i++, n = n.nextElementSibling) {
+          candidates.push((n.innerText || '').trim().split('\n')[0]);
+        }
+        // Also look at children of the H1's parent that follow it
+        if (h1El.parentElement) {
+          const kids = Array.from(h1El.parentElement.children);
+          const idx = kids.indexOf(h1El);
+          for (let i = idx + 1; i < Math.min(idx + 5, kids.length); i++) {
+            candidates.push((kids[i].innerText || '').trim().split('\n')[0]);
+          }
+        }
+        for (const c of candidates) {
+          if (looksLikeDerivative(c)) {
+            derivativeLine = c.trim();
+            break;
+          }
+        }
+      }
+
+      // Build the candidates list: prefer (H1 + derivative line), then fall
+      // back to whichever of og:title / docTitle is longest.
+      const candidates = [];
+      if (h1Text) {
+        candidates.push(derivativeLine ? `${h1Text} ${derivativeLine}`.replace(/\s+/g, ' ') : h1Text);
+      }
+      const og = document.querySelector('meta[property="og:title"]');
+      if (og) candidates.push((og.getAttribute('content') || '').trim());
+      candidates.push((document.title || '').trim());
 
       let title = candidates
         .map(cleanTitle)
@@ -565,15 +640,30 @@ async function fetchOverviewQuick(context, url) {
       // Fall back to text scrape for the rest
       const text = (document.body.innerText || '').replace(/\s+/g, ' ');
       const priceMatch = text.match(/£\s?([\d,]{3,})/);
-      const milesMatch = text.match(/([\d,]{3,})\s*miles?/i);
+      // Mileage: anchor on the "Mileage" label first, then JSON-LD, then
+      // greedy regex as a last resort. EVs without a mileage row would
+      // otherwise pick up the electric "range" value in miles.
+      const mileageLabel = text.match(/Mileage\s*([\d,]+)\s*miles?/i);
+      const milesMatch = mileageLabel || text.match(/([\d,]{3,})\s*miles?/i);
       const yearMatch = text.match(/\b(20\d{2})\b/);
-      let location = null;
-      const locMatch = text.match(/([A-Z][A-Za-z\-\s]{2,30}?)\s*\((\d+)\s*miles?\)/);
-      if (locMatch) location = locMatch[1].trim();
 
-      // Fuel / transmission text fallback
-      const fuelTxt = text.match(/\b(Petrol|Diesel|Electric|Plug-?in Hybrid|Hybrid|PHEV|MHEV)\b/i);
-      const transTxt = text.match(/\b(Manual|Automatic|Auto|CVT|Semi-?Auto|DSG)\b/i);
+      // Location is calculated below from dealerCardText (preferred) or
+      // docTitle "in X" (fallback). The body-text "(N miles)" pattern was
+      // unreliable.
+      let location = null;
+
+      // Fuel / transmission — anchor on the AT Overview block's labels
+      // (e.g. "Fuel typePetrol Hybrid", "GearboxManual"). The naive
+      // substring approach matched "Electric Windows" / "Manual gearbox"
+      // in feature descriptions, producing 60-90% wrong values per the
+      // verification audit.
+      const fuelLabel = text.match(/Fuel\s*type\s*([A-Za-z\- ]+?)(?=\s+(?:Mileage|Engine|Body|Transmission|Gearbox|Owners?|Doors|Seats|Service|MOT|Manufactured|Registration|Reg|Year|Insurance|Tax|Emissions|CO2|Range|Battery|$))/i);
+      const transLabel = text.match(/(?:Gearbox|Transmission)\s*([A-Za-z\- ]+?)(?=\s+(?:Mileage|Engine|Body|Fuel|Owners?|Doors|Seats|Service|MOT|Manufactured|Registration|Reg|Year|Insurance|Tax|Emissions|CO2|Range|Battery|$))/i);
+      // Conservative final fallback: only match if the value appears as a
+      // standalone word with no qualifier (e.g. "Petrol" by itself, not
+      // "Electric Windows").
+      const fuelTxt = fuelLabel || text.match(/(?<![A-Za-z])(Petrol Hybrid|Plug-?in Hybrid|Petrol|Diesel|Electric|Hybrid|PHEV|MHEV)(?!\s+(?:Windows?|Mirrors?|Seats?|Folding|Adjust|Heating|Steering|Sunroof|Tailgate|Boot|Pack))/i);
+      const transTxt = transLabel || text.match(/(?<![A-Za-z])(Manual|Automatic|Auto|CVT|Semi-?Auto|DSG)(?!\s+(?:gearbox|emergency|braking|stop))/i);
       const bhpTxt = text.match(/(\d{2,4})\s*BHP/i) || text.match(/(\d{2,4})\s*ps\b/i);
       // Engine size MUST have an L/litre suffix to avoid matching "4.9 stars"
       // or other unrelated decimals on the page.
@@ -590,27 +680,63 @@ async function fetchOverviewQuick(context, url) {
         if (src && /^https?:/i.test(src)) sellerLogoUrl = src;
       }
 
-      // Dealer name — try multiple strategies in order. AT's dealer-card
-      // structure varies between dealer types (franchised, trade, private)
-      // so robustness > one perfect rule.
-      let dealer = dealerLd;
+      // Dealer name — multi-strategy ladder, audit-validated order.
+      // The OLD heading-near-logo strategy was picking up the page H1 ("2023
+      // Peugeot Partner") because the H1 lives in an ancestor of the logo's
+      // container. We now try the dealer-card "From X" line first (which is
+      // 100% reliable per the verification audit), and gate the
+      // heading-near-logo strategy to skip anything that looks like the
+      // vehicle headline.
+      //
+      // We also capture dealerCardText here to (a) extract the dealer and
+      // (b) extract the location below.
+      let dealer = dealerLd;  // JSON-LD seller name is always trustworthy
       let dealerSource = dealerLd ? 'json-ld' : null;
-
-      // STRATEGY 1: anchor off the logo, look for a heading element nearby.
-      // AT's dealer card typically has the dealer name as an h2/h3/h4 inside
-      // the same card container as the logo.
-      if (!dealer && logoEl) {
+      let dealerCardText = null;
+      if (logoEl) {
         let container = logoEl;
-        for (let i = 0; i < 8 && !dealer; i++) {
+        for (let i = 0; i < 6; i++) {
           container = container.parentElement;
           if (!container) break;
-          const headings = container.querySelectorAll('h1, h2, h3, h4, [class*="dealer-name" i], [class*="seller-name" i]');
+          const t = (container.innerText || '').trim();
+          if (t.length > 50) {
+            dealerCardText = t;
+            break;
+          }
+        }
+      }
+
+      // STRATEGY 1: dealerCardText "From <Name>" — the canonical AT pattern.
+      // The dealer name is on its own line, prefixed with "From ". This is
+      // what the verification audit recommended.
+      if (!dealer && dealerCardText) {
+        const m = dealerCardText.match(/^\s*From\s+(.+?)\s*$/m);
+        if (m) {
+          const name = m[1].trim();
+          if (name.length >= 3 && name.length <= 100) {
+            dealer = name;
+            dealerSource = 'card-from-line';
+          }
+        }
+      }
+
+      // STRATEGY 2: anchor off the logo, find a heading near it — but NEVER
+      // accept a heading that looks like the vehicle headline (year + make).
+      // The previous strategy walked up to 8 parents and found the page H1.
+      // Now: only walk up to 4 parents AND reject headings starting with a
+      // 4-digit year or matching common vehicle-title patterns.
+      if (!dealer && logoEl) {
+        let container = logoEl;
+        for (let i = 0; i < 4 && !dealer; i++) {
+          container = container.parentElement;
+          if (!container) break;
+          const headings = container.querySelectorAll('h2, h3, h4, [class*="dealer-name" i], [class*="seller-name" i]');
           for (const h of headings) {
             const t = (h.innerText || '').trim();
-            // Filter out unrelated headings (price, deal labels, etc.)
             if (
               t.length >= 4 && t.length <= 100 &&
-              !/(?:£|price|deal|review|miles?|year|reserve|stock|warranty|service)/i.test(t)
+              !/^\s*\d{4}\b/.test(t) &&  // skip "2023 Peugeot Partner" style
+              !/(?:£|price|deal|review|miles?|year|reserve|stock|warranty|service|specification|overview)/i.test(t)
             ) {
               dealer = t;
               dealerSource = 'heading-near-logo';
@@ -620,14 +746,13 @@ async function fetchOverviewQuick(context, url) {
         }
       }
 
-      // STRATEGY 2: text "from X" with greedy capture, split on newline/bullet
+      // STRATEGY 3: looser text "from X" inside the logo's parent containers
       if (!dealer && logoEl) {
         let container = logoEl.parentElement;
-        for (let depth = 0; depth < 8 && !dealer && container; depth++) {
+        for (let depth = 0; depth < 6 && !dealer && container; depth++) {
           const blockText = (container.innerText || '');
           const m = blockText.match(/\bfrom\s+([A-Z][^\n·•|]{2,100})/);
           if (m) {
-            // Trim trailing review/star ratings, parens, etc.
             let name = m[1].split(/\s{2,}|\(/)[0].trim();
             name = name.replace(/\s+\d+(\.\d+)?\s*(stars?|reviews?).*$/i, '').trim();
             if (name.length >= 3 && name.length <= 100) {
@@ -639,7 +764,7 @@ async function fetchOverviewQuick(context, url) {
         }
       }
 
-      // STRATEGY 3: fall back to whole-body "from X" pattern, looser
+      // STRATEGY 4: whole-body "from X" pattern, looser still
       if (!dealer) {
         const m = text.match(/\bfrom\s+([A-Z][A-Za-z0-9 &'.\-]{3,80})/);
         if (m) {
@@ -652,7 +777,7 @@ async function fetchOverviewQuick(context, url) {
         }
       }
 
-      // STRATEGY 4: legacy "Sold by / Available from" patterns
+      // STRATEGY 5: legacy "Sold by / Available from" patterns
       if (!dealer) {
         const m = text.match(/(?:Sold by|Available from)\s+([A-Z][\w\s&'.\-]{2,60}?)(?=\s*(?:\(|\d|in\b|·|•|,))/);
         if (m) {
@@ -661,12 +786,70 @@ async function fetchOverviewQuick(context, url) {
         }
       }
 
+      // Location — prefer the dealer card's town line. AT's standard format
+      // for the dealer card is:
+      //   From <Dealer Name>
+      //   <Town>
+      //   <N miles away>
+      //   <rating>
+      // Falls back to docTitle "in <Town>" if no card text.
+      if (dealerCardText) {
+        const lines = dealerCardText.split('\n').map((s) => s.trim()).filter(Boolean);
+        // Skip line 0 ("From <Dealer>"), look at lines 1-3 for a Town
+        for (const line of lines.slice(1, 4)) {
+          // Town heuristic: 1-3 capitalised words, no digits, no special chars.
+          if (/^[A-Z][a-z]+(?:[\s\-][A-Z][a-z]+)?(?:[\s\-][A-Z][a-z]+)?$/.test(line) && line.length <= 30) {
+            location = line;
+            break;
+          }
+        }
+      }
+      if (!location) {
+        // Fallback: docTitle pattern "... in <TOWN>, <COUNTY>" or "... in <Town>"
+        const dt = (document.title || '').replace(/\s*[|–-]\s*AutoTrader.*$/i, '');
+        const m = dt.match(/\bin\s+([A-Z][A-Z\s\-]{2,40}?)(?:,|$)/);
+        if (m) location = m[1].trim().replace(/\s+/g, ' ');
+      }
+
+      // Distance — pull from dealerCardText "X miles away" line. The
+      // detail page reliably carries this even when the search-results
+      // card omits it (national-stock dealers, "Home Delivery Available").
+      let distance = null;
+      if (dealerCardText) {
+        const m = dealerCardText.match(/(\d+)\s*miles?\s*away/i);
+        if (m) distance = parseInt(m[1], 10);
+      }
+
+      // dealRating — body-text scan for AT's standard badge phrases.
+      // The CSS-selector approach was returning empty across 120 listings.
+      // Word boundaries are critical to avoid false positives in marketing
+      // copy (e.g. cinch's "great value" would otherwise match "great deal").
+      let dealRating = ratingTxt ? ratingTxt[1] : null;
+      if (!dealRating) {
+        const badgePhrases = [
+          'Great Deal', 'Good Deal', 'Fair Deal', 'High Price', 'Overpriced',
+          'Lower price', 'Higher price', 'Great price', 'Good price', 'Fair price',
+        ];
+        for (const phrase of badgePhrases) {
+          const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          if (new RegExp(`\\b${escaped}\\b`, 'i').test(text)) {
+            dealRating = phrase;
+            break;
+          }
+        }
+      }
+      if (!dealRating) {
+        const m = text.match(/(£[\d,]+ )?(above|below) market average/i);
+        if (m) dealRating = `${m[2]} market average`.toLowerCase();
+      }
+
       return {
         title: title ? title.slice(0, 200) : null,
         price: priceLd || (priceMatch ? parseInt(priceMatch[1].replace(/,/g, ''), 10) : null),
         mileage: mileageLd || (milesMatch ? parseInt(milesMatch[1].replace(/,/g, ''), 10) : null),
         year: yearLd || (yearMatch ? parseInt(yearMatch[1], 10) : null),
         location,
+        distance,
         fuel: fuelLd || (fuelTxt ? fuelTxt[1] : null),
         transmission: transLd || (transTxt ? transTxt[1] : null),
         bodyType: bodyLd,
@@ -674,7 +857,7 @@ async function fetchOverviewQuick(context, url) {
         engineSize: engineTxt ? parseFloat(engineTxt[1]) : null,
         dealer: dealer ? dealer.slice(0, 100) : null,
         dealerSource,
-        dealRating: ratingTxt ? ratingTxt[1] : null,
+        dealRating,
         sellerLogoUrl,
       };
     });

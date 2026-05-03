@@ -139,6 +139,8 @@ async function captureOne(context, listing) {
   try {
     await page.goto(listing.url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
     await dismissCookieBanner(page);
+    // Wait for H1 hydration so we don't capture an empty shell page
+    await page.waitForSelector('h1', { timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(1500);
     await dismissCookieBanner(page);
 
