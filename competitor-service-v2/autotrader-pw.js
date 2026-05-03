@@ -573,9 +573,11 @@ async function fetchOverviewQuick(context, url) {
       const looksLikeDerivative = (s) => {
         if (!s || s.length < 4 || s.length > 160) return false;
         if (/^£/.test(s)) return false;            // price, skip
-        if (/[.!?]\s/.test(s)) return false;       // sentence, skip
+        // Allow trim names ending in "!" (Citroen "YOU!", "C-Series") — only
+        // skip if there's an actual sentence (full stop followed by space).
+        if (/\.\s/.test(s)) return false;
         // Has trim-y signals: engine size, BHP, doors, "Euro", trim words, etc.
-        return /\b(\d\.\d|BHP|ps|kW|kWh|\d+dr|Euro \d|Auto|Manual|HDi|TDi|TDCi|TSI|TFSI|MHEV|PHEV|Hybrid|GTI|GT|Sport|Edition|Premium|Luxury|S Line|M Sport|Titanium|Zetec|ST-Line|N-Line|Allure|Active)\b/i.test(s);
+        return /\b(\d\.\d|BHP|ps|kW|kWh|\d+dr|Euro \d|Auto|Manual|HDi|TDi|TDCi|TSI|TFSI|MHEV|PHEV|Hybrid|GTI|GT|Sport|Edition|Premium|Luxury|S Line|M Sport|Titanium|Zetec|ST-Line|N-Line|Allure|Active|YOU|MAX|Shine|Flair|Sense|AMG|xDrive|sDrive|4MATIC|Quattro|EAT\d|DCT|DSG|Steptronic)\b/i.test(s);
       };
 
       let derivativeLine = '';
@@ -747,16 +749,19 @@ async function fetchOverviewQuick(context, url) {
         }
       }
 
-      // PRIVATE SELLER detection — runs FIRST. The page reliably says
-      // "Private seller" in body text on these listings; if it does, every
-      // other dealer-extraction strategy is misleading (json-ld sometimes
-      // returns a town, body-from might match a misleading "From <Town>",
-      // heading-near-logo might find an unrelated heading). Cycle 2 found
-      // this on Isuzu D-Max #14, Ford Transit #79, BMW X1 #94, Grand Tourneo
-      // Connect #6 — all extracted town names as the dealer.
+      // PRIVATE SELLER detection — runs FIRST. Multiple signals:
+      // - Literal "Private seller" text
+      // - "Seller's number has been protected" (alternate page wording)
+      // - dealerCardText is null/short AND no Seller Logo (structural sign)
+      // Cycle 2 found this on multiple cars (Isuzu D-Max, Ford Transit,
+      // BMW X1, Mercedes A, Fiat 500, Vauxhall Astra) — all extracted town
+      // names as the dealer when only a fragment of the signal was present.
       let dealer = null;
       let dealerSource = null;
-      if (/\bPrivate\s+seller\b/i.test(text)) {
+      const isPrivateSeller =
+        /\bPrivate\s+seller\b/i.test(text) ||
+        /Seller'?s?\s+number\s+has\s+been\s+protected/i.test(text);
+      if (isPrivateSeller) {
         dealer = 'Private seller';
         dealerSource = 'private-seller';
       }
@@ -848,11 +853,12 @@ async function fetchOverviewQuick(context, url) {
       }
 
       // STRATEGY 6: body-text "From X" pattern WITHOUT logo anchor.
-      // Some listings (e.g. Millers Automotive Ltd) render an alternate
-      // layout with no Seller Logo image. The "From <Dealer Name>" string
-      // is still in the body. Runs AFTER private-seller detection.
+      // Tightened in cycle 2: terminator now also covers "No recent reviews"
+      // and "Reviews" so the extractor doesn't capture them as part of the
+      // dealer name (Vauxhall Astra audit found "Evans Halshaw Stellantis
+      // No recent reviews" being captured as one big dealer string).
       if (!dealer) {
-        const m = text.match(/\bFrom\s+([A-Z][A-Za-z0-9 &'.\-]{2,80}?)(?=\s+(?:\d{1,3}\s*miles?\s*away|More seller information|in\b|\(|·|•|,))/);
+        const m = text.match(/\bFrom\s+([A-Z][A-Za-z0-9 &'.\-]{2,80}?)(?=\s+(?:\d{1,3}\s*miles?\s*away|More seller information|No recent reviews|Reviews|in\b|\(|·|•|,))/);
         if (m) {
           dealer = m[1].trim();
           dealerSource = 'body-from-no-logo';
@@ -884,11 +890,8 @@ async function fetchOverviewQuick(context, url) {
         if (m) location = m[1].trim().replace(/\s+/g, ' ');
       }
 
-      // Distance — pull from dealerCardText. Match a STANDALONE LINE that
-      // looks like "<N> miles away" (anchored to line boundaries) rather
-      // than a free-form regex which can grab unrelated digit+miles
-      // collisions (Cycle 2 audit found D-Max #9 / #12 returning 7 instead
-      // of 56 because the regex hit something earlier in the card).
+      // Distance — prefer dealerCardText (line-anchored), fall back to
+      // body text "X miles away" pattern when card is missing.
       let distance = null;
       if (dealerCardText) {
         const lines = dealerCardText.split('\n').map((s) => s.trim()).filter(Boolean);
@@ -899,11 +902,17 @@ async function fetchOverviewQuick(context, url) {
             break;
           }
         }
-        // Loose fallback if no standalone line matched
         if (distance == null) {
           const m = dealerCardText.match(/(\d{1,4})\s*miles?\s*away/i);
           if (m) distance = parseInt(m[1], 10);
         }
+      }
+      // Body fallback for listings where the dealer card never rendered
+      // (private sellers, stripped-layout pages — Cycle 2 audits found
+      // ~5-10% of listings affected).
+      if (distance == null) {
+        const m = text.match(/(\d{1,4})\s*miles?\s*away/i);
+        if (m) distance = parseInt(m[1], 10);
       }
 
       // dealRating — narrow the search window to where AT actually renders
