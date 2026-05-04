@@ -606,9 +606,13 @@ function toggleShortlist(listingId) {
 function updateShortlistUI() {
   els.shortlistCount.textContent = state.shortlist.size;
   els.confirmShortlistBtn.disabled = state.shortlist.size === 0;
-  // Update .selected class on all visible competitor rows in place — avoids
-  // re-rendering and losing scroll position.
+  // Update .selected class on all visible competitor rows AND rejected
+  // rows in place — avoids re-rendering and losing scroll position.
   document.querySelectorAll('.competitor-row').forEach((row) => {
+    const id = row.getAttribute('data-id');
+    row.classList.toggle('selected', state.shortlist.has(id));
+  });
+  document.querySelectorAll('.rejected-row[data-id]').forEach((row) => {
     const id = row.getAttribute('data-id');
     row.classList.toggle('selected', state.shortlist.has(id));
   });
@@ -682,15 +686,31 @@ function renderCompetitorList() {
 
 function renderRejected() {
   els.rejectedCount.textContent = state.rejected.length;
-  els.rejectedTbody.innerHTML = state.rejected.map(r => `
-    <tr>
-      <td>${escapeHtml((r.title || '').slice(0, 60))}</td>
+  // Rejected rows are now ALSO selectable for the shortlist — the dealer
+  // may want to deep-compare against an outlier (e.g. an unusually-low-
+  // mileage example). Click toggles inclusion in the shortlist; AT link
+  // is shown separately and click-stopped.
+  els.rejectedTbody.innerHTML = state.rejected.map(r => {
+    const id = r.listingId || '';
+    const isSelected = id && state.shortlist.has(id);
+    const selectedClass = isSelected ? 'selected' : '';
+    return `
+    <tr class="rejected-row ${selectedClass}" data-id="${escapeHtml(id)}" style="cursor: ${id ? 'pointer' : 'default'};">
+      <td>${isSelected ? '✓ ' : ''}${escapeHtml((r.title || '').slice(0, 60))}</td>
       <td>£${(r.price || 0).toLocaleString()} / ${(r.mileage || 0).toLocaleString()}mi / ${r.year || '?'}</td>
       <td>${escapeHtml(r.reason || '')}</td>
       <td>${escapeHtml(r.stage || '')}</td>
-      <td>${r.url ? `<a href="${escapeHtml(r.url)}" target="_blank">view</a>` : ''}</td>
+      <td>${r.url ? `<a href="${escapeHtml(r.url)}" target="_blank" onclick="event.stopPropagation();">view</a>` : ''}</td>
     </tr>
-  `).join('');
+  `;
+  }).join('');
+
+  // Click handler — toggles shortlist for any rejected row that has a listingId
+  els.rejectedTbody.querySelectorAll('.rejected-row[data-id]').forEach((row) => {
+    const id = row.getAttribute('data-id');
+    if (!id) return;
+    row.addEventListener('click', () => toggleShortlist(id));
+  });
 }
 
 function toggleRejected() {

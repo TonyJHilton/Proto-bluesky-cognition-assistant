@@ -276,6 +276,15 @@
       text-align: left;
       border-bottom: 1px solid #f0f0f0;
     }
+    .rejected-list tr.rejected-row:hover { background: #fafbfc; }
+    .rejected-list tr.rejected-row.selected {
+      background: #e8f0f3;
+      box-shadow: inset 3px 0 0 #4a90a4;
+    }
+    .rejected-list tr.rejected-row.selected td:first-child {
+      font-weight: 600;
+      color: #1a1a2e;
+    }
     .rejected-list th {
       background: #fafbfc;
       font-weight: 600;
@@ -458,6 +467,7 @@
       <h2>Pick competitors to compare in detail <span class="badge">Stage 2</span></h2>
       <p style="font-size: 13px; color: #666; margin-bottom: 14px;">
         Click dots on the chart OR rows in the list to add them to your shortlist (max 6). Our vehicle is the red diamond.
+        You can also click rejected rows below to include outliers in the deep comparison.
       </p>
       <div class="chart-row">
         <div>

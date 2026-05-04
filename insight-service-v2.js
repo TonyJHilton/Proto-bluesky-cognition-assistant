@@ -177,12 +177,22 @@ async function submitShortlist(runId, shortlistIds) {
   if (!vehicle) throw new Error(`Vehicle ${run.stock_id} no longer in inventory`);
 
   const accepted = run.accepted_competitors || [];
+  const rejected = run.rejected_competitors || [];
+  // The dealer can shortlist BOTH accepted listings AND items from the
+  // rejected list (e.g. an unusually-low-mileage outlier they want to
+  // compare against). Look in both pools for each requested ID.
   const shortlist = shortlistIds
-    .map((id) => accepted.find((c) => c.listingId === id || c.listingId === String(id)))
+    .map((id) => {
+      const inAccepted = accepted.find((c) => c.listingId === id || c.listingId === String(id));
+      if (inAccepted) return inAccepted;
+      const inRejected = rejected.find((c) => c.listingId === id || c.listingId === String(id));
+      if (inRejected) return { ...inRejected, fromRejected: true };
+      return null;
+    })
     .filter(Boolean);
 
   if (!shortlist.length) {
-    throw new Error('None of the shortlistIds matched accepted competitors');
+    throw new Error('None of the shortlistIds matched accepted or rejected competitors');
   }
 
   db.updateInsightRunV2(runId, {
