@@ -716,8 +716,25 @@ async function fetchOverviewQuick(context, url) {
       const fuelTxt = fuelLabel || text.match(
         /(?<![A-Za-z])(Petrol Hybrid|Plug-?in Hybrid|Diesel Hybrid|Petrol|Diesel|Electric|Hybrid|PHEV|MHEV)(?=\s*(?:[.,;:]|$|\n|Mileage|Engine|Transmission|Gearbox|Year|Reg(?:istration)?|\d{4}|£|miles?|owner))/i
       );
+
+      // Normalise transmission: AT sometimes shows "Auto" — promote to
+      // "Automatic" for downstream consistency. Cycle 2 audit found this on
+      // Suzuki Jimny #12.
+      let transmissionValue = transLd || (transTxt ? transTxt[1] : null);
+      if (transmissionValue && /^auto$/i.test(transmissionValue)) {
+        transmissionValue = 'Automatic';
+      }
       const transTxt = transLabel || text.match(/(?<![A-Za-z])(Manual|Automatic|Auto|CVT|Semi-?Auto|DSG)(?!\s+(?:gearbox|emergency|braking|stop))/i);
-      const bhpTxt = text.match(/(\d{2,4})\s*BHP/i) || text.match(/(\d{2,4})\s*ps\b/i);
+      // bhp — multiple patterns: "150 BHP", "150ps", "150 PS", "150 HP",
+      // "150 horsepower". AT often only puts power in the description, not
+      // the structured Overview block. Cycle 2 audits found ~13% coverage
+      // overall; broader regex should lift this.
+      const bhpTxt = text.match(/\b(\d{2,4})\s*BHP\b/i)
+        || text.match(/\b(\d{2,4})\s*ps\b/i)
+        || text.match(/\b(\d{2,4})\s*HP\b/i)
+        || text.match(/\b(\d{2,4})\s*horsepower\b/i)
+        || text.match(/producing\s+(\d{2,4})\s*(?:ps|bhp|hp)/i)
+        || text.match(/\b(\d{2,4})\s*kW\b/);
       // Engine size MUST have an L/litre suffix to avoid matching "4.9 stars"
       // or other unrelated decimals on the page.
       const engineTxt = text.match(/\b([0-7]\.\d)\s*(?:L|litre|litres)\b/i);
@@ -964,10 +981,11 @@ async function fetchOverviewQuick(context, url) {
         location,
         distance,
         fuel: fuelLd || (fuelTxt ? fuelTxt[1] : null),
-        transmission: transLd || (transTxt ? transTxt[1] : null),
+        transmission: transmissionValue,
         bodyType: bodyLd,
         bhp: bhpLd || (bhpTxt ? parseInt(bhpTxt[1], 10) : null),
-        engineSize: engineTxt ? parseFloat(engineTxt[1]) : null,
+        // engineSize: always a float — "1.0L" shouldn't render as "1" downstream
+        engineSize: engineTxt ? Number(parseFloat(engineTxt[1]).toFixed(1)) : null,
         // Defensive: filter out the literal string "undefined" (Cycle 2
         // audit found one Toyota Corolla listing where this leaked
         // through). Anything that's not a real string-with-content → null.
@@ -975,7 +993,8 @@ async function fetchOverviewQuick(context, url) {
           ? dealer.slice(0, 100)
           : null,
         dealerSource,
-        dealRating,
+        // Empty string → null for consistency
+        dealRating: dealRating && dealRating.trim() ? dealRating : null,
         sellerLogoUrl,
       };
     });
