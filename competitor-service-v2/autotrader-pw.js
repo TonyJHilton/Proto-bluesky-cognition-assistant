@@ -896,10 +896,14 @@ async function fetchOverviewQuick(context, url) {
       // Falls back to docTitle "in <Town>" if no card text.
       if (dealerCardText) {
         const lines = dealerCardText.split('\n').map((s) => s.trim()).filter(Boolean);
-        // Skip line 0 ("From <Dealer>"), look at lines 1-3 for a Town
+        // Skip line 0 ("From <Dealer>"), look at lines 1-3 for a Town.
+        // Town heuristic: capitalised words separated by space/hyphen, plus
+        // allow "Co.Durham" / "Co. Durham" county-prefix style (multiple
+        // cycle 2/3 audits found Co.Durham being rejected).
         for (const line of lines.slice(1, 4)) {
-          // Town heuristic: 1-3 capitalised words, no digits, no special chars.
-          if (/^[A-Z][a-z]+(?:[\s\-][A-Z][a-z]+)?(?:[\s\-][A-Z][a-z]+)?$/.test(line) && line.length <= 30) {
+          const isPlainTown = /^[A-Z][a-z]+(?:[\s\-][A-Z][a-z]+)?(?:[\s\-][A-Z][a-z]+)?$/.test(line);
+          const isCountyPrefixed = /^Co\.?\s*[A-Z][a-z]+(?:[\s\-][A-Z][a-z]+)?$/i.test(line);
+          if ((isPlainTown || isCountyPrefixed) && line.length <= 30) {
             location = line;
             break;
           }
@@ -987,13 +991,27 @@ async function fetchOverviewQuick(context, url) {
         transmission: transmissionValue,
         bodyType: bodyLd,
         bhp: bhpLd || (bhpTxt ? parseInt(bhpTxt[1], 10) : null),
-        // engineSize: always a float — "1.0L" shouldn't render as "1" downstream
-        engineSize: engineTxt ? Number(parseFloat(engineTxt[1]).toFixed(1)) : null,
+        // engineSize as STRING with one decimal place. JSON Number can't
+        // preserve "1.0" (serialises as 1), and downstream displays want
+        // "1.0L" not "1L". Cycle 3 audits flagged this on 73 Ford Fiesta
+        // 1.0L EcoBoost listings.
+        engineSize: engineTxt ? parseFloat(engineTxt[1]).toFixed(1) : null,
         // Defensive: filter out the literal string "undefined" (Cycle 2
         // audit found one Toyota Corolla listing where this leaked
         // through). Anything that's not a real string-with-content → null.
+        // Also strip a trailing duplicate of `location` from the dealer
+        // string — Cycle 3 audits found "...Ltd Bolton" / "...ltd Chester
+        // Le Street" / "...Congleton" when the body-from-no-logo strategy
+        // captured the town along with the dealer name.
         dealer: dealer && typeof dealer === 'string' && dealer !== 'undefined' && dealer.length >= 2
-          ? dealer.slice(0, 100)
+          ? (() => {
+              let d = dealer.slice(0, 100);
+              if (location && typeof location === 'string' && location.length >= 3) {
+                const escLoc = location.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                d = d.replace(new RegExp(`\\s+${escLoc}\\s*$`, 'i'), '').trim();
+              }
+              return d;
+            })()
           : null,
         dealerSource,
         // Empty string → null for consistency

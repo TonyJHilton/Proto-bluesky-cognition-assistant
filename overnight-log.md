@@ -199,6 +199,61 @@ Real bugs that survived the overnight pass — none of them affect dealer-facing
 3. **Decide on residuals**: which of the 8 residual issues are worth a focused cycle 3? My recommendation is bhp + dealer-body-fallback parity (items 1 + 2) — biggest impact remaining.
 4. **Or**: ship as-is — extraction is good enough that the dealer-facing insights will be solid. The remaining gaps are mostly cosmetic or affect a tiny minority of listings.
 
+---
+
+## Cycle 3 — started ~01:50 UTC (full automation, rate-limit-aware)
+
+User instruction: **full automation, rest when rate limits hit**. Reverting
+to the originally-planned scale (10 agents per batch). When any agent
+returns the rate-limit bounce ("You've hit your limit · resets HH:MMpm
+Europe/London"), the loop computes the reset time, sleeps until then plus
+a 60s buffer, then re-spawns just the bounced agents.
+
+Pre-emptive hardening shipped before audits (commit `af69671`):
+- bhp body-text fallback widened (BHP/ps/PS/HP/horsepower/producing N PS/kW)
+- Auto → Automatic transmission normalisation
+- engineSize forced to float (1.0 not 1)
+- dealRating empty-string → null
+
+**Variable set seed**: 3 — picks 10 fresh cars (Suzuki Vitara/Swift, Kia
+Picanto/Sportage, Nissan Qashqai, etc.) different from cycles 1 & 2.
+
+**Extraction**: ✓ complete (~30 min, 10 cars, ~750 listings)
+
+**Audit batch 1 (10 agents in parallel — full original scale per user
+preference)**: 10/10 returned, no rate-limit bounces. Excellent.
+
+**🚨 Critical regression caught**: 9/10 audit agents independently
+flagged that detail-page enrichment never ran. All listings had
+`incompleteFromList: true` with `dealer`/`transmission`/`engineSize`/
+`bhp`/`dealRating`/`sellerLogoUrl`/`fuel`/`distance`/`title` either
+null or absent. Only Ford Fiesta (1/10) showed populated fields.
+
+**Root cause**: my pre-emptive hardening commit `af69671` introduced
+a Temporal Dead Zone error inside `page.evaluate()`. The
+`transmissionValue` declaration referenced `transTxt` BEFORE
+`transTxt` was declared. The whole callback threw a ReferenceError
+silently, returning nothing — which mergeEnrichment treated as
+"nothing to merge" (no exception bubbled).
+
+**Hotfix**: commit `415e181` — moved `transmissionValue` declaration
+AFTER `const transTxt`. Sanity-tested; loads cleanly.
+
+**Validation of the methodology**: this is exactly what the held-out
+audit cycles are designed to catch. 9 independent agents converged
+on the same root-cause diagnosis without my prompting. The cycle's
+"no test-set veto rejections" rule would have caught this even if
+I'd missed the 9-agent consensus signal.
+
+**Re-extracting now** with the hotfix applied (same 10 stock IDs,
+no need to re-pick the variable set since seed-3 produced these IDs
+deterministically). Will then re-spawn 10 audit agents with same
+prompts.
+
+(Cycle 3 entry continues after take-2 audits.)
+
+
+
 
 
 
