@@ -14,4 +14,8 @@ verification-pending/*.json
 verification-pending/**/*.json
 # Variable set history is regenerated per overnight run
 overnight-sets/variable-history.json
+# Agent-created temp artefacts inside cycle dirs (debug scripts / output dumps)
+verification-pending/**/*.cjs
+verification-pending/**/audit-*.txt
+verification-pending/**/.tmp-*
 meilisearch-enterprise-windows-amd64.exe
