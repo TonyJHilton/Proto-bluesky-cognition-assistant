@@ -123,6 +123,35 @@
 
     #scatterCanvas { max-height: 600px; }
 
+    .chart-key {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      padding: 10px 4px 0;
+      font-size: 12px;
+      color: #555;
+    }
+    .chart-key .key-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .chart-key .key-dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 1px solid white;
+      box-shadow: 0 0 0 1px #ccc;
+    }
+    .chart-key .key-note {
+      color: #888;
+      font-style: italic;
+      flex-basis: 100%;
+      margin-top: 2px;
+    }
+
     .competitor-list {
       display: flex;
       flex-direction: column;
@@ -472,6 +501,13 @@
       <div class="chart-row">
         <div>
           <canvas id="scatterCanvas"></canvas>
+          <div class="chart-key">
+            <span class="key-item"><span class="key-dot" style="background:#c44; transform: rotate(45deg);"></span>Your vehicle</span>
+            <span class="key-item"><span class="key-dot" style="background:#2a8c2a;"></span>Match — same trim</span>
+            <span class="key-item"><span class="key-dot" style="background:#b67d00;"></span>Similar — related trim</span>
+            <span class="key-item"><span class="key-dot" style="background:#5a7a8c;"></span>Unknown — no trim info</span>
+            <span class="key-note">Dealer logos replace the coloured dot when available.</span>
+          </div>
         </div>
         <div class="competitor-list-wrap">
           <div class="shortlist-bar">
