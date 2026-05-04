@@ -717,14 +717,17 @@ async function fetchOverviewQuick(context, url) {
         /(?<![A-Za-z])(Petrol Hybrid|Plug-?in Hybrid|Diesel Hybrid|Petrol|Diesel|Electric|Hybrid|PHEV|MHEV)(?=\s*(?:[.,;:]|$|\n|Mileage|Engine|Transmission|Gearbox|Year|Reg(?:istration)?|\d{4}|£|miles?|owner))/i
       );
 
+      const transTxt = transLabel || text.match(/(?<![A-Za-z])(Manual|Automatic|Auto|CVT|Semi-?Auto|DSG)(?!\s+(?:gearbox|emergency|braking|stop))/i);
+
       // Normalise transmission: AT sometimes shows "Auto" — promote to
       // "Automatic" for downstream consistency. Cycle 2 audit found this on
-      // Suzuki Jimny #12.
+      // Suzuki Jimny #12. (MUST be declared AFTER transTxt — earlier order
+      // caused a Temporal Dead Zone error inside page.evaluate that nuked
+      // the entire detail extraction in cycle 3.)
       let transmissionValue = transLd || (transTxt ? transTxt[1] : null);
       if (transmissionValue && /^auto$/i.test(transmissionValue)) {
         transmissionValue = 'Automatic';
       }
-      const transTxt = transLabel || text.match(/(?<![A-Za-z])(Manual|Automatic|Auto|CVT|Semi-?Auto|DSG)(?!\s+(?:gearbox|emergency|braking|stop))/i);
       // bhp — multiple patterns: "150 BHP", "150ps", "150 PS", "150 HP",
       // "150 horsepower". AT often only puts power in the description, not
       // the structured Overview block. Cycle 2 audits found ~13% coverage
