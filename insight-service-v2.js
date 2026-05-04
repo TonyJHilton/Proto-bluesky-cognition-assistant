@@ -658,6 +658,10 @@ async function analyseCompetitor(ourVehicle, overview, detail) {
     imageCount: signals.imageCount,
   };
 
+  // Cognition's marketing narrative is in `notes` (long-form description),
+  // with shorter `description` and `attention_grabber` fields alongside.
+  const ourNarrative = (ourVehicle.notes || ourVehicle.description || '').trim();
+
   const ourSummary = `
 - ${ourVehicle.manufacturer} ${ourVehicle.model} ${ourVehicle.derivative || ''}
 - Year ${ourVehicle.year_of_manufacture || '?'}, ${ourVehicle.mileage?.toLocaleString() || '?'} miles
@@ -665,7 +669,8 @@ async function analyseCompetitor(ourVehicle, overview, detail) {
 - Engine: ${ourVehicle.engine_size_litres || '?'}L, ${ourVehicle.bhp || '?'} BHP
 - Owners: ${ourVehicle.previous_owners ?? '?'}, Service history: ${ourVehicle.service_history || '?'}
 - Photos: ${ourVehicle.image_count || 0}
-- Options (raw): ${(ourVehicle.options || ourVehicle.features || '').slice(0, 1500)}`.trim();
+- Options (raw): ${(ourVehicle.options || ourVehicle.features || '').slice(0, 1500)}
+${ourNarrative ? `- Description: ${ourNarrative.slice(0, 600)}${ourNarrative.length > 600 ? '...' : ''}` : ''}`.trim();
 
   const theirSummary = `
 - ${overview.title}
@@ -738,14 +743,24 @@ async function finalRecommendation(ourVehicle, deepResults) {
     })
     .join('\n\n');
 
+  // Cognition stores the marketing narrative in `notes` (a long-form
+  // description), with `description` and `attention_grabber` as separate
+  // shorter fields. Surface ALL three to Sonnet so the recommendation
+  // doesn't tell the dealer to "write a description" when they already
+  // have rich content in notes.
+  const ourNarrative = (ourVehicle.notes || ourVehicle.description || '').trim();
+  const ourGrabber = (ourVehicle.attention_grabber || '').trim();
+
   const prompt = `You are a senior UK used-car retail consultant advising a dealer how to improve their listing for one of their vehicles after reviewing 4-6 competitors.
 
 OUR CAR:
 - ${ourVehicle.manufacturer} ${ourVehicle.model} ${ourVehicle.derivative || ''}
 - £${ourVehicle.price?.toLocaleString()} | ${ourVehicle.mileage?.toLocaleString()} miles | ${ourVehicle.year_of_manufacture}
 - ${ourVehicle.fuel_type || '?'} ${ourVehicle.transmission || '?'} | ${ourVehicle.image_count || 0} photos
-- Description present: ${ourVehicle.description ? 'yes' : 'no'}
+- Description / notes present: ${ourNarrative ? `yes (${ourNarrative.length} chars)` : 'no'}
+- Attention grabber: ${ourGrabber ? `"${ourGrabber}"` : 'none set'}
 - Owners: ${ourVehicle.previous_owners ?? '?'} | Service history: ${ourVehicle.service_history || '?'}
+${ourNarrative ? `\nOUR EXISTING DESCRIPTION (so you don't recommend "write one" if it already says enough):\n${ourNarrative.slice(0, 1500)}${ourNarrative.length > 1500 ? '... [truncated]' : ''}\n` : ''}
 
 COMPETITORS REVIEWED:
 ${tableSummary}
@@ -810,6 +825,7 @@ function serialiseVehicle(v) {
     previousOwners: v.previous_owners,
     serviceHistory: v.service_history,
     description: v.description,
+    notes: v.notes,
     attentionGrabber: v.attention_grabber,
   };
 }
