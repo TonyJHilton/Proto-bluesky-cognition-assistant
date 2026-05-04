@@ -96,8 +96,9 @@ async function startRun(stockId, options = {}) {
     console.log(`\n🚦 Step 2: pre-filtering on price/mileage/year + exact-stock exclusion...`);
     const ownStock = db.getOwnStockForModel(vehicle.manufacturer, vehicle.model);
     console.log(`   our same-model stock: ${ownStock.length} active vehicles to match against`);
-    const { kept: prefiltered, rejected: rejectedPrefilter, yearTolerance } = prefilter(vehicle, usableListings, ownStock);
-    console.log(`   kept ${prefiltered.length}, rejected ${rejectedPrefilter.length} (year tolerance ±${yearTolerance}y)`);
+    const { kept: prefiltered, rejected: rejectedPrefilter, yearTolerance, mileageBand } = prefilter(vehicle, usableListings, ownStock);
+    const reintroducedCount = prefiltered.filter((l) => l.mileageReintroduced).length;
+    console.log(`   kept ${prefiltered.length}, rejected ${rejectedPrefilter.length} (year ±${yearTolerance}y, mileage ±${mileageBand?.toLocaleString()}mi${reintroducedCount > 0 ? `, ${reintroducedCount} reintroduced as closest` : ''})`);
 
     // Step 3
     console.log(`\n🧠 Step 3: Haiku version-matching against "${vehicle.derivative || '?'}"...`);
@@ -390,10 +391,67 @@ function prefilter(ourVehicle, listings, ownStock = [], minKept = 3) {
     // Otherwise widen and re-filter the same listings — cheap, no re-scrape
   }
 
+  // Step 3: mileage filter — absolute ±15,000mi band. If fewer than minKept
+  // listings survive, reintroduce the closest mileage-rejected items in
+  // order of distance until we have at least minKept (so we always show
+  // the dealer something on the chart, even when their car is
+  // significantly higher- or lower-mileage than the local market).
+  //
+  // This replaces the old percentage-based filter (±2× mileage) which
+  // didn't work for low-mileage cars — e.g. a 5,000mi car had a 1.5k-15k
+  // band, excluding most of the market.
+  const ourMileage = ourVehicle.mileage || 0;
+  const MILEAGE_BAND = 15000;
+  let finalKept = kept;
+  let mileageRejected = [];
+  if (ourMileage > 0) {
+    const insideBand = [];
+    const outsideBand = [];
+    for (const l of kept) {
+      if (l.mileage && Math.abs(l.mileage - ourMileage) > MILEAGE_BAND) {
+        outsideBand.push({ ...l, _milesDiff: Math.abs(l.mileage - ourMileage) });
+      } else {
+        insideBand.push(l);
+      }
+    }
+    finalKept = insideBand;
+    if (insideBand.length < minKept && outsideBand.length > 0) {
+      // Reintroduce the closest by mileage diff until we hit minKept
+      const sortedByCloseness = outsideBand.slice().sort((a, b) => a._milesDiff - b._milesDiff);
+      const needed = minKept - insideBand.length;
+      const reintroduced = sortedByCloseness.slice(0, needed).map((r) => {
+        const { _milesDiff, ...clean } = r;
+        return { ...clean, mileageReintroduced: true, mileageDiff: _milesDiff };
+      });
+      finalKept = [...insideBand, ...reintroduced];
+      const reintroducedIds = new Set(reintroduced.map((r) => r.listingId || r.url));
+      mileageRejected = sortedByCloseness
+        .filter((r) => !reintroducedIds.has(r.listingId || r.url))
+        .map((r) => {
+          const { _milesDiff, ...clean } = r;
+          return {
+            ...clean,
+            stage: 'prefilter',
+            reason: `mileage diff ${Math.round(_milesDiff).toLocaleString()}mi exceeds ±${MILEAGE_BAND.toLocaleString()}mi band (closest reintroduced to reach min ${minKept})`,
+          };
+        });
+    } else {
+      mileageRejected = outsideBand.map((r) => {
+        const { _milesDiff, ...clean } = r;
+        return {
+          ...clean,
+          stage: 'prefilter',
+          reason: `mileage diff ${Math.round(_milesDiff).toLocaleString()}mi exceeds ±${MILEAGE_BAND.toLocaleString()}mi band`,
+        };
+      });
+    }
+  }
+
   return {
-    kept,
-    rejected: [...stockExcluded, ...yearRejected],
+    kept: finalKept,
+    rejected: [...stockExcluded, ...yearRejected, ...mileageRejected],
     yearTolerance: usedTolerance,
+    mileageBand: MILEAGE_BAND,
   };
 }
 
