@@ -29,6 +29,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 app.use(express.json());
 
+// Default landing page → v2 admin
+app.get('/', (req, res) => res.redirect('/admin-v2.html'));
+
 // Serve static files from public folder
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -859,7 +862,7 @@ Server running at: http://localhost:${PORT}
 API Base URL: ${process.env.COGNITION_API_URL}
 Last sync: ${db.getLastSync() || 'never'}
 
-Open http://localhost:${PORT} in your browser to use the chat interface.
+Open http://localhost:${PORT} in your browser (lands on the v2 admin page).
 
 API Endpoints:
 

@@ -19,12 +19,18 @@ import Anthropic from '@anthropic-ai/sdk';
 import * as db from './database.js';
 import * as scraper from './competitor-service-v2/autotrader-pw.js';
 import { classifyDerivative } from './derivative-cache.js';
+import { normalizeFeatures, compareFeatures } from './feature-service.js';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 // Sonnet 4.6 pricing per million tokens (GBP — matches v1 conventions)
 const PRICING = { input: 2.40, output: 12.00 };
 const SONNET_MODEL = 'claude-sonnet-4-6';
+
+// Haiku 4.5 pricing per million tokens (GBP — used for the cheap signal→feature
+// extraction step before the expensive Sonnet narrative)
+const HAIKU_PRICING = { input: 0.80, output: 4.00 };
+const HAIKU_MODEL = 'claude-haiku-4-5-20251001';
 
 // ============================================
 // Public API
@@ -35,7 +41,7 @@ const SONNET_MODEL = 'claude-sonnet-4-6';
  * Returns the run record with `status='awaiting_shortlist'`.
  */
 async function startRun(stockId, options = {}) {
-  const { radius = 50, postcode = null, maxPages = 5 } = options;
+  const { radius = 100, postcode = null, maxPages = 5 } = options;
 
   const vehicle = db.getVehicle(stockId);
   if (!vehicle) {
@@ -224,6 +230,31 @@ async function submitShortlist(runId, shortlistIds) {
       }
     }
 
+    // Step 4.5 — feature extraction + canonical comparison.
+    // Cheap Haiku turns each competitor's raw signals into a flat list of
+    // features, then the shared feature-service normalises both sides to
+    // canonical names, looks up significance tiers, and produces a
+    // deterministic diff (we-have / they-have / shared, by tier).
+    console.log(`\n🧩 Step 4.5: feature extraction + canonical comparison...`);
+    const ourOptionsRaw = (vehicle.options || vehicle.features || '')
+      .split(',').map((s) => s.trim()).filter(Boolean);
+    const ourNormalized = await normalizeFeatures(ourOptionsRaw);
+    console.log(`   our normalised features: ${ourNormalized.length}`);
+
+    for (const item of deepScraped) {
+      if (!item.detail) continue;
+      const extracted = await extractFeaturesFromSignals(item.detail.signals || {});
+      costs.ai += extracted.costGbp;
+      item.extractedFeatures = extracted.features;
+      item.normalizedFeatures = await normalizeFeatures(extracted.features);
+      item.featureComparison = compareFeatures(ourNormalized, item.normalizedFeatures);
+      const s = item.featureComparison.summary;
+      console.log(
+        `   ${(item.overview.title || '?').slice(0, 40)}: extracted ${extracted.features.length} → ` +
+        `+${s.weHaveTheyDont.total} ours / -${s.theyHaveWeDont.total} theirs / ${s.shared.total} shared`
+      );
+    }
+
     // Step 5 — per-competitor analysis
     console.log(`\n📋 Step 5: Sonnet per-competitor pros/cons...`);
     const deepResults = [];
@@ -233,13 +264,16 @@ async function submitShortlist(runId, shortlistIds) {
           ...item.overview,
           pros: [],
           cons: [],
-          missingFeatures: [],
+          featureComparison: null,
+          normalizedFeatures: [],
           screenshotUrl: null,
           error: item.error || 'Deep scrape failed',
         });
         continue;
       }
-      const analysis = await analyseCompetitor(vehicle, item.overview, item.detail);
+      const analysis = await analyseCompetitor(
+        vehicle, item.overview, item.detail, item.featureComparison
+      );
       costs.ai += analysis.costGbp;
       deepResults.push({
         ...item.overview,
@@ -247,8 +281,9 @@ async function submitShortlist(runId, shortlistIds) {
         sourceUrl: item.detail.url,
         pros: analysis.pros,
         cons: analysis.cons,
-        missingFeatures: analysis.missingFeatures,
         notes: analysis.notes,
+        featureComparison: item.featureComparison,
+        normalizedFeatures: item.normalizedFeatures,
       });
     }
 
@@ -646,7 +681,93 @@ function escapeRegex(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-async function analyseCompetitor(ourVehicle, overview, detail) {
+/**
+ * Cheap Haiku step: read the deep-scrape signal blob and return a flat list
+ * of feature strings (e.g. "Apple CarPlay", "Heated front seats", "18\"
+ * Alloy Wheels"). Output feeds the canonical normaliser, which dedupes
+ * synonyms and assigns significance tiers.
+ *
+ * Kept separate from the Sonnet narrative so we can reuse the deterministic
+ * diff in the UI AND inject it into Sonnet's prompt — Sonnet then anchors
+ * its prose to canonical names instead of guessing.
+ */
+async function extractFeaturesFromSignals(signals) {
+  const payload = {
+    title: signals.title,
+    meta: signals.meta,
+    jsonLd: signals.jsonLd?.slice(0, 2),
+    keyValuePairs: signals.keyValuePairs?.slice(0, 80),
+    bodyText: (signals.bodyText || '').slice(0, 6000),
+  };
+
+  const prompt = `You are extracting equipment/features from a UK car listing.
+
+Read the signals below and return a JSON array of feature strings — one feature per entry, phrased the way a UK buyer would see it on a spec sheet.
+
+Rules:
+- Include features, options, equipment, comfort/safety/tech kit (e.g. "Apple CarPlay", "Heated front seats", "Panoramic sunroof", "18\\" Alloy Wheels", "Lane Keep Assist", "DAB Radio").
+- Skip price, mileage, year, fuel type, transmission, engine size, BHP, body type, colour — those aren't features.
+- Skip vague marketing fluff ("excellent condition", "well looked after").
+- Don't invent. If the signals are silent on something, leave it out.
+- Up to ~40 entries. Concise — no full sentences.
+
+SIGNALS:
+${JSON.stringify(payload, null, 2)}
+
+Return ONLY a JSON array of strings, no prose, no markdown fences.`;
+
+  try {
+    const response = await client.messages.create({
+      model: HAIKU_MODEL,
+      max_tokens: 1500,
+      messages: [{ role: 'user', content: prompt }],
+    });
+
+    const costGbp =
+      (response.usage.input_tokens / 1_000_000) * HAIKU_PRICING.input +
+      (response.usage.output_tokens / 1_000_000) * HAIKU_PRICING.output;
+    console.log(
+      `💰 AI Cost: £${costGbp.toFixed(4)} | Haiku | v2 feature extraction | ${response.usage.input_tokens.toLocaleString()} in / ${response.usage.output_tokens.toLocaleString()} out tokens`
+    );
+
+    const text = response.content[0]?.text || '[]';
+    let features = [];
+    try {
+      const m = text.match(/\[[\s\S]*\]/);
+      const arr = JSON.parse(m ? m[0] : text);
+      features = Array.isArray(arr) ? arr.filter((s) => typeof s === 'string' && s.trim().length > 1) : [];
+    } catch {
+      features = [];
+    }
+    return { features, costGbp };
+  } catch (e) {
+    console.error('   v2 feature extraction failed:', e.message);
+    return { features: [], costGbp: 0 };
+  }
+}
+
+/**
+ * Render the tiered feature diff as a compact, named block for the Sonnet
+ * prompt. By passing canonical names + tiers, Sonnet's narrative is anchored
+ * to evidence rather than guesswork.
+ */
+function renderComparisonForPrompt(comparison) {
+  if (!comparison) return '(feature comparison unavailable)';
+  const fmt = (group) => {
+    const parts = [];
+    if (group.high?.length) parts.push(`HIGH: ${group.high.map((f) => f.name).join(', ')}`);
+    if (group.standard?.length) parts.push(`STANDARD: ${group.standard.map((f) => f.name).join(', ')}`);
+    if (group.minor?.length) parts.push(`MINOR: ${group.minor.map((f) => f.name).join(', ')}`);
+    return parts.length ? parts.join(' | ') : '(none)';
+  };
+  return [
+    `WE HAVE, THEY DON'T → ${fmt(comparison.weHaveTheyDont)}`,
+    `THEY HAVE, WE DON'T → ${fmt(comparison.theyHaveWeDont)}`,
+    `SHARED → ${fmt(comparison.shared)}`,
+  ].join('\n');
+}
+
+async function analyseCompetitor(ourVehicle, overview, detail, featureComparison) {
   // Compact the signals payload for the prompt
   const signals = detail.signals || {};
   const signalsBrief = {
@@ -669,7 +790,6 @@ async function analyseCompetitor(ourVehicle, overview, detail) {
 - Engine: ${ourVehicle.engine_size_litres || '?'}L, ${ourVehicle.bhp || '?'} BHP
 - Owners: ${ourVehicle.previous_owners ?? '?'}, Service history: ${ourVehicle.service_history || '?'}
 - Photos: ${ourVehicle.image_count || 0}
-- Options (raw): ${(ourVehicle.options || ourVehicle.features || '').slice(0, 1500)}
 ${ourNarrative ? `- Description: ${ourNarrative.slice(0, 600)}${ourNarrative.length > 600 ? '...' : ''}` : ''}`.trim();
 
   const theirSummary = `
@@ -677,6 +797,8 @@ ${ourNarrative ? `- Description: ${ourNarrative.slice(0, 600)}${ourNarrative.len
 - £${overview.price?.toLocaleString() || '?'}, ${overview.mileage?.toLocaleString() || '?'} miles, year ${overview.year || '?'}
 - AT URL: ${detail.url}
 - Photos visible: ${signals.imageCount}`.trim();
+
+  const comparisonBlock = renderComparisonForPrompt(featureComparison);
 
   const prompt = `You are advising a UK car dealer comparing one of their cars to a single competitor on AutoTrader.
 
@@ -686,28 +808,28 @@ ${ourSummary}
 THIS COMPETITOR:
 ${theirSummary}
 
-THIS COMPETITOR'S LISTING SIGNALS (raw, extracted from the page):
+CANONICAL FEATURE COMPARISON (authoritative — these names are normalised; HIGH = strong influence on buyers, STANDARD = expected at this price, MINOR = baseline kit):
+${comparisonBlock}
+
+THIS COMPETITOR'S LISTING SIGNALS (raw, for non-feature context like condition wording, owner history, photo count, etc.):
 ${JSON.stringify(signalsBrief, null, 2)}
 
-Produce a structured JSON analysis. Be SPECIFIC about features and equipment named on the page. Only call out things actually evident in the signals — never invent. Where signals are silent on something, say so rather than assume.
+Produce a structured JSON analysis. For anything feature-related, use the CANONICAL FEATURE COMPARISON above as authoritative — don't invent features that aren't listed there. The raw signals are useful for non-feature observations (condition, presentation, photo count, narrative copy). Where signals are silent, say so rather than assume.
 
 Return ONLY valid JSON, no prose, no markdown fences:
 {
   "pros": [
-    "Short bullet - a selling point THIS COMPETITOR has (esp. one we don't)",
+    "Short bullet - a selling point THIS COMPETITOR has vs ours (lean on THEY-HAVE-WE-DON'T, especially HIGH-tier; or non-feature strengths from the signals like more photos / cleaner copy)",
     "..."
   ],
   "cons": [
-    "Short bullet - a weakness vs ours, or something theirs is missing",
+    "Short bullet - a weakness vs ours (lean on WE-HAVE-THEY-DON'T, especially HIGH-tier; or non-feature weaknesses)",
     "..."
-  ],
-  "missingFeatures": [
-    "Feature/spec they appear to be missing that WE have"
   ],
   "notes": "One short paragraph of overall positioning vs ours"
 }
 
-Aim for 3-6 items per array. Lead with the most material differences.`;
+Aim for 2-5 items per array. Lead with the most material differences. Use canonical names from the comparison block when citing features.`;
 
   const response = await client.messages.create({
     model: SONNET_MODEL,
@@ -727,7 +849,6 @@ Aim for 3-6 items per array. Lead with the most material differences.`;
   return {
     pros: Array.isArray(parsed.pros) ? parsed.pros : [],
     cons: Array.isArray(parsed.cons) ? parsed.cons : [],
-    missingFeatures: Array.isArray(parsed.missingFeatures) ? parsed.missingFeatures : [],
     notes: typeof parsed.notes === 'string' ? parsed.notes : '',
     costGbp,
   };
@@ -736,10 +857,20 @@ Aim for 3-6 items per array. Lead with the most material differences.`;
 async function finalRecommendation(ourVehicle, deepResults) {
   const tableSummary = deepResults
     .map((c, i) => {
+      const cmp = c.featureComparison;
+      const namesByTier = (group) => {
+        if (!group) return '';
+        const high = (group.high || []).map((f) => f.name);
+        const std = (group.standard || []).map((f) => f.name);
+        return [...high, ...std].slice(0, 6).join(', ') || '(none)';
+      };
+      const weHave = cmp ? namesByTier(cmp.weHaveTheyDont) : '(no comparison)';
+      const theyHave = cmp ? namesByTier(cmp.theyHaveWeDont) : '(no comparison)';
       return `Competitor ${i + 1}: ${c.title} — £${c.price?.toLocaleString() || '?'}, ${c.mileage?.toLocaleString() || '?'} miles
   Pros: ${(c.pros || []).slice(0, 4).join(' | ') || '(none)'}
   Cons: ${(c.cons || []).slice(0, 4).join(' | ') || '(none)'}
-  Missing vs ours: ${(c.missingFeatures || []).slice(0, 4).join(' | ') || '(none)'}`;
+  We have, they don't (high+standard): ${weHave}
+  They have, we don't (high+standard): ${theyHave}`;
     })
     .join('\n\n');
 
@@ -758,39 +889,140 @@ OUR CAR:
 - £${ourVehicle.price?.toLocaleString()} | ${ourVehicle.mileage?.toLocaleString()} miles | ${ourVehicle.year_of_manufacture}
 - ${ourVehicle.fuel_type || '?'} ${ourVehicle.transmission || '?'} | ${ourVehicle.image_count || 0} photos
 - Description / notes present: ${ourNarrative ? `yes (${ourNarrative.length} chars)` : 'no'}
-- Attention grabber: ${ourGrabber ? `"${ourGrabber}"` : 'none set'}
+- Attention grabber (HARD LIMIT 30 chars incl. spaces): ${ourGrabber ? `"${ourGrabber}" (${ourGrabber.length}/30 chars)` : 'none set'}
 - Owners: ${ourVehicle.previous_owners ?? '?'} | Service history: ${ourVehicle.service_history || '?'}
 ${ourNarrative ? `\nOUR EXISTING DESCRIPTION (so you don't recommend "write one" if it already says enough):\n${ourNarrative.slice(0, 1500)}${ourNarrative.length > 1500 ? '... [truncated]' : ''}\n` : ''}
 
 COMPETITORS REVIEWED:
 ${tableSummary}
 
-Write a focused recommendation (250-450 words) telling the dealer:
-
-1. The single biggest selling point we should be SHOUTING about that competitors don't have, with concrete evidence (e.g. "Competitors 2 and 4 don't mention X, you have it — feature it in the headline").
+Produce structured advice covering:
+1. The single biggest selling point we should be SHOUTING about that competitors don't have, with concrete evidence (e.g. "Competitors 2 and 4 don't mention X, you have it").
 2. Any features/equipment competitors have that we may be missing OR not promoting — and how to respond (price tweak, listing copy, or "not worth chasing").
 3. One pricing/positioning observation if obvious from the data.
-4. One actionable presentation fix (photos, description, attention grabber).
+4. One actionable presentation fix (photos, description).
 
-Use plain UK English, no emojis, no markdown headers. Address the dealer directly. Reference competitors by number when citing evidence.`;
+The "attention grabber" field is handled in a SEPARATE STRUCTURED FIELD (see JSON schema below) — DO NOT include a candidate grabber string anywhere in the narrative. Instead, in the narrative you may say things like "your current attention grabber leads with X — replace it with a safety-tech-led alternative (suggested below)" and let the structured field carry the actual string.
 
+ATTENTION GRABBER HARD LIMIT: 30 characters including spaces. The system will reject anything longer. When proposing a value:
+- Write it in ALL CAPS where natural.
+- Abbreviate freely: FSH = full service history, 1 OWN = one owner, NAV = sat nav, FULL SPEC = full ultimate spec.
+- Use commas / pipes / dashes — never "and".
+- Pick punchy synonyms: "MATRIX LED" (10) not "INTELLILUX LED PIXEL MATRIX HEADLIGHTS" (38).
+- Examples that fit: "FULL SPEC, 1 OWN, FSH" (21), "PAN ROOF | HEADS-UP | 4WD" (25), "MATRIX LED | LANE ASSIST" (24).
+- BEFORE finalising: count characters and put the count in attentionGrabber.charCount. The system will validate.
+
+Return ONLY valid JSON, no prose, no markdown fences:
+{
+  "narrative": "Plain UK English advice covering points 1-4 above. 250-450 words. No emojis, no markdown headers. Address the dealer directly. Reference competitors by number. DO NOT quote any specific candidate attention-grabber string here.",
+  "attentionGrabber": {
+    "action": "change" | "keep" | "set" | "none",
+    "value": "candidate string, ≤30 chars, or null if action is keep/none",
+    "charCount": <integer character count of value, or 0>,
+    "rationale": "one sentence on why this grabber wins vs the current one"
+  }
+}
+
+action meanings:
+- "set" — there is no current grabber, propose one
+- "change" — replace the current grabber with value
+- "keep" — current grabber is fine, value=null
+- "none" — grabber not worth optimising right now, value=null`;
+
+  return await runRecommendationCallWithGrabberRetry(prompt, ourGrabber);
+}
+
+const GRABBER_MAX = 30;
+
+/**
+ * Run the final-recommendation Sonnet call. If the structured attention-grabber
+ * candidate is over 30 chars, do one targeted retry asking for a shorter
+ * version (cheap, focused — re-running the whole 250-450w narrative would be
+ * wasteful). After retry, drop the grabber suggestion silently if still over.
+ */
+async function runRecommendationCallWithGrabberRetry(prompt, currentGrabber) {
+  const first = await callSonnetForRecommendation(prompt);
+  let parsed = first.parsed;
+  let totalCost = first.costGbp;
+
+  const grabber = parsed?.attentionGrabber;
+  const grabberValue = (grabber?.value ?? '').toString();
+  const overLimit = grabberValue && grabberValue.length > GRABBER_MAX;
+
+  if (overLimit) {
+    console.log(
+      `   ⚠️  Sonnet returned over-limit grabber "${grabberValue}" (${grabberValue.length}/${GRABBER_MAX}) — retrying`
+    );
+    const retryPrompt = `You proposed an attention grabber that exceeds the 30-character limit:
+
+"${grabberValue}" (${grabberValue.length} chars — ${grabberValue.length - GRABBER_MAX} over)
+
+Produce a SHORTER alternative that conveys the same selling point in ≤30 chars including spaces. Use ALL CAPS and aggressive abbreviation.
+
+Return ONLY this JSON, no prose:
+{ "value": "...", "charCount": <int>, "rationale": "..." }`;
+
+    const retry = await callSonnetForRecommendation(retryPrompt, 200);
+    totalCost += retry.costGbp;
+
+    const retryValue = (retry.parsed?.value ?? '').toString();
+    if (retryValue && retryValue.length <= GRABBER_MAX) {
+      parsed.attentionGrabber = {
+        action: parsed.attentionGrabber?.action || (currentGrabber ? 'change' : 'set'),
+        value: retryValue,
+        charCount: retryValue.length,
+        rationale: retry.parsed?.rationale || parsed.attentionGrabber?.rationale || '',
+      };
+      console.log(`   ✅ retry produced "${retryValue}" (${retryValue.length}/${GRABBER_MAX})`);
+    } else {
+      console.log(
+        `   ❌ retry still over-limit ("${retryValue}" = ${retryValue.length}) — dropping grabber suggestion`
+      );
+      parsed.attentionGrabber = { action: 'none', value: null, charCount: 0, rationale: '' };
+    }
+  } else if (grabberValue) {
+    // Length OK — sync charCount in case the model miscounted (cosmetic only)
+    parsed.attentionGrabber.charCount = grabberValue.length;
+  }
+
+  return {
+    text: composeRecommendationText(parsed, currentGrabber),
+    costGbp: totalCost,
+  };
+}
+
+async function callSonnetForRecommendation(prompt, maxTokens = 1200) {
   const response = await client.messages.create({
     model: SONNET_MODEL,
-    max_tokens: 1200,
+    max_tokens: maxTokens,
     messages: [{ role: 'user', content: prompt }],
   });
-
   const costGbp =
     (response.usage.input_tokens / 1_000_000) * PRICING.input +
     (response.usage.output_tokens / 1_000_000) * PRICING.output;
   console.log(
     `💰 AI Cost: £${costGbp.toFixed(4)} | Sonnet | v2 final recommendation | ${response.usage.input_tokens.toLocaleString()} in / ${response.usage.output_tokens.toLocaleString()} out tokens`
   );
+  const text = response.content[0]?.text || '{}';
+  return { parsed: parseJsonLoose(text), raw: text, costGbp };
+}
 
-  return {
-    text: response.content[0]?.text || '',
-    costGbp,
-  };
+function composeRecommendationText(parsed, currentGrabber) {
+  const narrative = (parsed?.narrative || '').trim();
+  const ag = parsed?.attentionGrabber || {};
+  let grabberBlock = '';
+
+  if ((ag.action === 'change' || ag.action === 'set') && ag.value) {
+    const verb = ag.action === 'set' ? 'Set' : 'Replace';
+    const current = currentGrabber ? ` (currently "${currentGrabber}")` : '';
+    grabberBlock = `\n\nSuggested attention grabber: "${ag.value}" (${ag.charCount}/${GRABBER_MAX} chars). ${verb}${current}.`;
+    if (ag.rationale) grabberBlock += ` ${ag.rationale.trim()}`;
+  } else if (ag.action === 'keep') {
+    grabberBlock = `\n\nAttention grabber: keep current ("${currentGrabber || ''}").`;
+    if (ag.rationale) grabberBlock += ` ${ag.rationale.trim()}`;
+  }
+
+  return narrative + grabberBlock;
 }
 
 function parseJsonLoose(text) {

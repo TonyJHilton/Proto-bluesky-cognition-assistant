@@ -13,7 +13,8 @@
       "Bash(cd:*)",
       "Bash(grep:*)",
       "Bash(wmic process:*)",
-      "Bash(tasklist:*)"
+      "Bash(tasklist:*)",
+      "PowerShell(Get-NetTCPConnection -LocalPort 3000 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue })"
     ]
   }
 }

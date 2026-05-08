@@ -3,6 +3,7 @@
 
 const els = {
   costBanner: document.getElementById('costBanner'),
+  usageToggle: document.getElementById('usageToggle'),
 
   syncBtn: document.getElementById('syncBtn'),
   syncSummary: document.getElementById('syncSummary'),
@@ -46,6 +47,7 @@ const state = {
   chart: null,
   knownSources: [],
   imageCache: new Map(), // url -> HTMLImageElement (for chart point styles)
+  latestRunByStockId: new Map(), // stockId(string) -> latest run row
 };
 
 // ============================================
@@ -67,11 +69,45 @@ async function init() {
     try { localStorage.setItem('v2.source', els.sourceSelect.value); } catch {}
     loadVehicles();
   });
-  els.vehicleSelect.addEventListener('change', () => {
+  els.vehicleSelect.addEventListener('change', async () => {
     els.runBtn.disabled = !els.vehicleSelect.value;
+    const stockId = els.vehicleSelect.value;
+    if (!stockId) {
+      resetStages();
+      history.replaceState(null, '', location.pathname);
+      return;
+    }
+    // If we're already showing this vehicle's saved run, do nothing.
+    if (state.ourVehicle && String(state.ourVehicle.stockId) === stockId) return;
+
+    const prev = state.latestRunByStockId.get(stockId);
+    if (prev?.id) {
+      await loadExistingRun(prev.id);
+      history.replaceState(null, '', `?runId=${prev.id}`);
+    } else {
+      // No previous scan — clear any stale results so the user starts fresh.
+      resetStages();
+      state.runId = null;
+      state.ourVehicle = null;
+      state.accepted = [];
+      state.rejected = [];
+      state.shortlist.clear();
+      history.replaceState(null, '', location.pathname);
+    }
   });
   els.confirmShortlistBtn.addEventListener('click', submitShortlist);
   els.rejectedToggle.addEventListener('click', toggleRejected);
+  els.usageToggle.addEventListener('click', (e) => {
+    e.preventDefault();
+    const willShow = els.costBanner.classList.contains('hidden');
+    els.costBanner.classList.toggle('hidden', !willShow);
+    // Keep the stage-4 per-run cost line in sync only if there's something
+    // to show — costSummary is empty until a run completes.
+    if (els.costSummary.textContent) {
+      els.costSummary.classList.toggle('hidden', !willShow);
+    }
+    els.usageToggle.textContent = willShow ? 'Hide usage data' : 'Usage data';
+  });
 
   // If URL has ?runId= reload that run
   const params = new URLSearchParams(location.search);
@@ -109,13 +145,23 @@ async function loadCostBanner() {
     let total = 0;
     let today = 0;
     const todayStr = new Date().toISOString().slice(0, 10);
+    // Runs come back ordered started_at DESC, so the first occurrence per
+    // stock_id is the most recent scan for that vehicle.
+    state.latestRunByStockId = new Map();
     for (const r of runs) {
       const c = Number(r.total_cost_gbp) || 0;
       total += c;
       if ((r.started_at || '').slice(0, 10) === todayStr) today += c;
+      const key = String(r.stock_id);
+      if (key && !state.latestRunByStockId.has(key)) {
+        state.latestRunByStockId.set(key, r);
+      }
     }
     els.costBanner.innerHTML =
       `💰 Today: <strong>£${today.toFixed(4)}</strong> &nbsp;•&nbsp; All time: <strong>£${total.toFixed(4)}</strong> &nbsp;•&nbsp; ${runs.length} run(s)`;
+    // If the dropdown is already populated, refresh its labels so the
+    // "scanned X ago" suffix reflects the latest run state.
+    if (state.vehicles.length) renderVehicleDropdown();
   } catch (e) {
     els.costBanner.textContent = `costs unavailable: ${e.message}`;
   }
@@ -189,25 +235,52 @@ async function loadVehicles() {
     const res = await fetch(`/api/vehicles/search?${params.toString()}`);
     const data = await res.json();
     state.vehicles = data.data || [];
-
-    // Sort alphabetically by manufacturer, then model, then derivative
-    const sorted = [...state.vehicles].sort((a, b) => {
-      const ka = `${a.manufacturer || ''} ${a.model || ''} ${a.derivative || ''}`.toLowerCase();
-      const kb = `${b.manufacturer || ''} ${b.model || ''} ${b.derivative || ''}`.toLowerCase();
-      return ka.localeCompare(kb);
-    });
-
-    els.vehicleSelect.innerHTML =
-      `<option value="">— Select (${state.vehicles.length} vehicles${source ? ' from ' + source : ''}) —</option>` +
-      sorted.map(v => {
-        // Stock ID moved to the END so the alphabetic sort is by name first.
-        const label = `${v.manufacturer || '?'} ${v.model || '?'} ${v.derivative || ''} | £${(v.price || 0).toLocaleString()} | ${(v.mileage || 0).toLocaleString()}mi | ${v.days_in_stock || 0}d | #${v.stock_id}`;
-        return `<option value="${v.stock_id}">${escapeHtml(label)}</option>`;
-      }).join('');
+    renderVehicleDropdown();
     els.runBtn.disabled = !els.vehicleSelect.value;
   } catch (e) {
     showError(`Failed to load vehicles: ${e.message}`);
   }
+}
+
+function renderVehicleDropdown() {
+  const source = els.sourceSelect ? els.sourceSelect.value : '';
+  // Preserve the current selection when re-rendering (e.g. after a fresh run
+  // updates the "scanned X ago" suffix), so the user doesn't lose context.
+  const previouslySelected = els.vehicleSelect.value;
+
+  // Sort alphabetically by manufacturer, then model, then derivative
+  const sorted = [...state.vehicles].sort((a, b) => {
+    const ka = `${a.manufacturer || ''} ${a.model || ''} ${a.derivative || ''}`.toLowerCase();
+    const kb = `${b.manufacturer || ''} ${b.model || ''} ${b.derivative || ''}`.toLowerCase();
+    return ka.localeCompare(kb);
+  });
+
+  els.vehicleSelect.innerHTML =
+    `<option value="">— Select (${state.vehicles.length} vehicles${source ? ' from ' + source : ''}) —</option>` +
+    sorted.map(v => {
+      const prev = state.latestRunByStockId.get(String(v.stock_id));
+      const scanSuffix = prev ? ` | ✓ scanned ${formatTimeAgo(prev.started_at)}` : '';
+      // Stock ID moved to the END so the alphabetic sort is by name first.
+      const label = `${v.manufacturer || '?'} ${v.model || '?'} ${v.derivative || ''} | £${(v.price || 0).toLocaleString()} | ${(v.mileage || 0).toLocaleString()}mi | ${v.days_in_stock || 0}d | #${v.stock_id}${scanSuffix}`;
+      return `<option value="${v.stock_id}">${escapeHtml(label)}</option>`;
+    }).join('');
+
+  if (previouslySelected) els.vehicleSelect.value = previouslySelected;
+}
+
+function formatTimeAgo(iso) {
+  if (!iso) return '?';
+  const t = Date.parse(iso);
+  if (!t) return '?';
+  const diffMs = Date.now() - t;
+  const m = Math.round(diffMs / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m}m ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.round(h / 24);
+  if (d < 7) return `${d}d ago`;
+  return new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
 
 async function loadExistingRun(runId) {
@@ -226,9 +299,13 @@ async function loadExistingRun(runId) {
     state.shortlist = new Set(run.shortlistIds || []);
 
     if (state.ourVehicle?.stockId) {
-      els.vehicleSelect.value = state.ourVehicle.stockId;
-      els.runBtn.disabled = true;
+      els.vehicleSelect.value = String(state.ourVehicle.stockId);
+      // Leave the run button enabled — viewing a previous scan should not
+      // block the dealer from kicking off a fresh one.
+      els.runBtn.disabled = false;
     }
+
+    resetStages();
 
     if (state.accepted.length || state.rejected.length) {
       renderStage2();
@@ -247,6 +324,13 @@ async function loadExistingRun(runId) {
 // ============================================
 // Stage A: start run
 // ============================================
+function resetStages() {
+  els.stage1.classList.add('hidden');
+  els.stage2.classList.add('hidden');
+  els.stage3.classList.add('hidden');
+  els.stage4.classList.add('hidden');
+}
+
 async function startRun() {
   hideError();
   const stockId = els.vehicleSelect.value;
@@ -257,9 +341,7 @@ async function startRun() {
   state.rejected = [];
 
   // Reset UI
-  els.stage2.classList.add('hidden');
-  els.stage3.classList.add('hidden');
-  els.stage4.classList.add('hidden');
+  resetStages();
   els.stage1.classList.remove('hidden');
   els.progressBox.textContent = 'Starting…';
   els.runBtn.disabled = true;
@@ -271,7 +353,7 @@ async function startRun() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         stockId,
-        radius: Number(els.radiusInput.value) || 50,
+        radius: Number(els.radiusInput.value) || 100,
         maxPages: Number(els.pagesInput.value) || 5,
       }),
     });
@@ -780,14 +862,61 @@ function renderStage3(deepResults) {
           <h4>Their weaknesses</h4>
           <ul>${(c.cons || []).map(p => `<li>${escapeHtml(p)}</li>`).join('') || '<li style="color:#999;">none</li>'}</ul>
         </div>
-        <div class="missing">
-          <h4>Missing vs ours</h4>
-          <ul>${(c.missingFeatures || []).map(p => `<li>${escapeHtml(p)}</li>`).join('') || '<li style="color:#999;">none</li>'}</ul>
-        </div>
       </div>
+      ${renderFeatureComparison(c.featureComparison)}
       ${c.notes ? `<div class="notes">${escapeHtml(c.notes)}</div>` : ''}
     </div>
   `).join('');
+}
+
+function renderFeatureComparison(cmp) {
+  if (!cmp || !cmp.summary) return '';
+  const adv = cmp.summary.weHaveTheyDont;
+  const dis = cmp.summary.theyHaveWeDont;
+  const shared = cmp.summary.shared;
+
+  const tierBadge = (count, tier) => count > 0
+    ? `<span class="tier-pill tier-${tier}">${count} ${tier}</span>`
+    : '';
+
+  const renderTierList = (group) => {
+    const order = ['high', 'standard', 'minor'];
+    const parts = [];
+    for (const tier of order) {
+      const items = (group?.[tier] || []);
+      if (!items.length) continue;
+      parts.push(`<ul class="tier-list tier-${tier}">${items
+        .map(f => `<li><span class="fname">${escapeHtml(f.name)}</span>${f.category ? `<span class="fcat">${escapeHtml(f.category)}</span>` : ''}</li>`)
+        .join('')}</ul>`);
+    }
+    return parts.join('') || '<div class="tier-empty">none</div>';
+  };
+
+  const sharedSummary = `${shared.total} feature${shared.total === 1 ? '' : 's'} shared`
+    + (shared.high ? ` (${shared.high} high)` : '');
+
+  return `
+    <div class="feature-comparison">
+      <div class="fc-header">
+        <h4>Feature comparison</h4>
+        <div class="fc-summary">
+          <span class="fc-summary-block adv">+${adv.total} ours ${tierBadge(adv.high, 'high')}${tierBadge(adv.standard, 'standard')}${tierBadge(adv.minor, 'minor')}</span>
+          <span class="fc-summary-block dis">−${dis.total} theirs ${tierBadge(dis.high, 'high')}${tierBadge(dis.standard, 'standard')}${tierBadge(dis.minor, 'minor')}</span>
+          <span class="fc-summary-block shared">${sharedSummary}</span>
+        </div>
+      </div>
+      <div class="fc-grid">
+        <div class="fc-col fc-adv">
+          <div class="fc-col-head">We have, they don't</div>
+          ${renderTierList(cmp.weHaveTheyDont)}
+        </div>
+        <div class="fc-col fc-dis">
+          <div class="fc-col-head">They have, we don't</div>
+          ${renderTierList(cmp.theyHaveWeDont)}
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 function renderStage4(recommendation, costs) {
@@ -798,6 +927,10 @@ function renderStage4(recommendation, costs) {
     els.costSummary.textContent =
       `Run cost: £${total.toFixed(4)} (AI £${(costs.ai || 0).toFixed(4)} + scrape £${(costs.scraping || 0).toFixed(4)})`;
   }
+  // Mirror the header "Usage data" toggle: the per-run cost line is only
+  // visible when the dealer has explicitly opened the usage panel.
+  const usageOpen = !els.costBanner.classList.contains('hidden');
+  els.costSummary.classList.toggle('hidden', !usageOpen);
   els.stage4.scrollIntoView({ behavior: 'smooth' });
 }
 

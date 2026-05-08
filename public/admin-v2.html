@@ -350,7 +350,7 @@
       font-size: 12px;
       color: #4a90a4;
     }
-    .pros-cons { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+    .pros-cons { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
     @media (max-width: 900px) { .pros-cons { grid-template-columns: 1fr; } }
     .pros-cons h4 {
       font-size: 12px;
@@ -360,7 +360,6 @@
     }
     .pros h4 { color: #2a8c2a; }
     .cons h4 { color: #c44; }
-    .missing h4 { color: #b67d00; }
     .pros-cons ul { list-style: none; padding: 0; }
     .pros-cons li {
       font-size: 13px;
@@ -369,6 +368,78 @@
       border-radius: 6px;
       background: #f5f7fa;
     }
+
+    /* Feature comparison panel — deterministic tiered diff */
+    .feature-comparison {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid #eee;
+    }
+    .fc-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .fc-header h4 {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #333;
+      margin: 0;
+    }
+    .fc-summary { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; }
+    .fc-summary-block { color: #555; }
+    .fc-summary-block.adv { color: #2a8c2a; font-weight: 600; }
+    .fc-summary-block.dis { color: #c44; font-weight: 600; }
+    .fc-summary-block.shared { color: #888; }
+    .tier-pill {
+      display: inline-block;
+      font-size: 10px;
+      padding: 1px 6px;
+      margin-left: 4px;
+      border-radius: 8px;
+      background: #eef0f3;
+      color: #555;
+      font-weight: 500;
+      text-transform: lowercase;
+    }
+    .fc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 900px) { .fc-grid { grid-template-columns: 1fr; } }
+    .fc-col-head {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: #888;
+      margin-bottom: 6px;
+    }
+    .fc-adv .fc-col-head { color: #2a8c2a; }
+    .fc-dis .fc-col-head { color: #c44; }
+    .tier-list { list-style: none; padding: 0; margin: 0 0 8px 0; }
+    .tier-list li {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 8px;
+      margin-bottom: 3px;
+      border-radius: 4px;
+      background: #f8f9fb;
+    }
+    .tier-list .fname { color: #222; }
+    .tier-list .fcat {
+      font-size: 11px;
+      color: #999;
+      margin-left: 8px;
+    }
+    .tier-list.tier-high li { font-weight: 600; }
+    .tier-list.tier-high .fname { color: #1a5c1a; }
+    .fc-dis .tier-list.tier-high .fname { color: #8a1a1a; }
+    .tier-list.tier-standard li { font-weight: 400; }
+    .tier-list.tier-minor li { font-weight: 400; opacity: 0.7; font-size: 12px; padding: 3px 8px; }
+    .tier-list.tier-minor .fname { color: #666; }
+    .tier-empty { font-size: 12px; color: #aaa; padding: 4px 0; }
     .competitor-card .notes {
       margin-top: 14px;
       padding: 10px 14px;
@@ -423,7 +494,10 @@
   <div class="header">
     <h1>Insights <span class="v2">V2</span></h1>
     <div style="display: flex; align-items: center; gap: 20px;">
-      <div id="costBanner" style="font-size: 12px; color: #666; font-family: 'Consolas', monospace;" title="Total Claude API spend across every v2 run in the database (Haiku + Sonnet)">Loading costs…</div>
+      <div style="display: flex; align-items: center; gap: 12px;">
+        <a href="#" id="usageToggle" class="back-link" title="Show Claude API spend across every v2 run">Usage data</a>
+        <div id="costBanner" class="hidden" style="font-size: 12px; color: #666; font-family: 'Consolas', monospace;">Loading costs…</div>
+      </div>
       <div>
         <a class="back-link" href="/admin.html">← v1 admin</a>
         &nbsp; • &nbsp;
@@ -465,7 +539,7 @@
         </div>
         <div class="control-group small">
           <label for="radiusInput">Radius (mi)</label>
-          <input id="radiusInput" type="number" value="50" min="5" max="200" />
+          <input id="radiusInput" type="number" value="100" min="5" max="200" />
         </div>
         <div class="control-group small">
           <label for="pagesInput">AT pages</label>
@@ -537,7 +611,7 @@
     <div id="stage4" class="panel hidden">
       <h2>Recommendation for the dealer <span class="badge">Stage 4</span></h2>
       <div id="recommendationBox" class="recommendation"></div>
-      <div id="costSummary" class="cost-line"></div>
+      <div id="costSummary" class="cost-line hidden"></div>
     </div>
   </div>
 
